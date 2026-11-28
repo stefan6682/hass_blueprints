@@ -3,6 +3,17 @@ Home Assistant blueprints
 
 
 <br>
+<b>appliance_status_en.yaml</b>
+
+    Monitors the power draw of a smart plug/sensor and sets an input_select
+    to "aus" (off), "ein" (running) or "done". Works for washing machines,
+    dryers, dishwashers, etc. Optionally adds built-in mobile notifications
+    (several devices, message presets), your own custom actions, run-time
+    statistics, a plausibility check and a reminder in case the laundry is
+    forgotten.
+
+
+<br>
 <b>Heating - Home Office detection via PC power.yaml</b>
 
     Detects that a PC is in use (power draw stays above a threshold) and
@@ -26,12 +37,14 @@ Home Assistant blueprints
     presence, it stays off until the sensors have cleared), and a cool-down
     after the light has been turned off.
 
+
 <br>
-<b>Window_open_and_Heating_Protection.yaml</b>
+<b>Window_open_and_Heating_Protection.yaml (deprecated)</b>
 
     Turns off thermostat(s) when a window is opened or tilted and restores their
     previous settings once the window is fully closed again. Optionally sends a
     notification if the window stays open while it is cold outside.
+
 
 <br>
 <b>Window_open_and_Heating_Protection_v12.yaml</b>
