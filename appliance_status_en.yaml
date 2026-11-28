@@ -1,0 +1,548 @@
+blueprint:
+  name: Appliance Status (washing machine, dryer, ...)
+  description: >
+    # Appliance Status (washing machine, dryer, ...)
+    
+    **Version 0.4.2**
+    
+    
+    Monitors the power draw of a smart plug/sensor and sets an input_select
+    to "aus" (off), "ein" (running) or "done". Works for washing machines,
+    dryers, dishwashers, etc. Optionally adds built-in mobile notifications
+    (several devices, message presets), your own custom actions, run-time
+    statistics, a plausibility check and a reminder in case the laundry is
+    forgotten.
+
+
+    **Requirement:** The input_select must contain the options aus / ein / fertig
+    (or whatever labels you choose below).
+
+
+    **Variables available in your actions and custom messages:**
+
+    - `{{ appliance_name }}` - name of the appliance
+
+    - `{{ duration }}` - run time as text, e.g. "1 h 42 min"
+    (meaningful for "done")
+
+    - `{{ run_minutes }}` - run time in minutes (meaningful for "done")
+
+    - `{{ repeat.index }}` - number of the reminder (custom reminder actions only)
+
+
+    **Mobile notifications:** Pick one or more devices of the Home Assistant
+    Companion App. The notify service is derived from the device name
+    (e.g. device "iPhone 3" -> notify.mobile_app_iphone_3).
+
+
+    **Note for dryers:** Power draw fluctuates because of heating cycles.
+    For "off"/"done" detection, choose longer durations (e.g. 5-10 minutes)
+    and adjust the power thresholds to your appliance.
+  domain: automation
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    general:
+      name: General
+      icon: mdi:washing-machine
+      collapsed: false
+      input:
+        appliance_name:
+          name: Appliance name
+          description: Provided to your actions and messages as appliance_name
+          default: Washing machine
+          selector:
+            text:
+        power_sensor:
+          name: Power sensor
+          description: Sensor with the current power consumption (W)
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: power
+        status_select:
+          name: Status helper (input_select)
+          selector:
+            entity:
+              filter:
+                - domain: input_select
+        state_off:
+          name: Label for "off"
+          default: aus
+          selector:
+            text:
+        state_on:
+          name: Label for "on" (running)
+          default: ein
+          selector:
+            text:
+        state_done:
+          name: Label for "done"
+          default: fertig
+          selector:
+            text:
+    mobile:
+      name: Mobile notifications (optional)
+      icon: mdi:cellphone-message
+      collapsed: false
+      input:
+        notify_devices:
+          name: Mobile devices
+          description: >
+            Devices running the Home Assistant Companion App. Several devices
+            can be selected. Leave empty to disable built-in notifications.
+          default: []
+          selector:
+            device:
+              multiple: true
+              filter:
+                - integration: mobile_app
+        notify_preset:
+          name: Message preset
+          description: Choose "Custom" to use the texts below.
+          default: english
+          selector:
+            select:
+              mode: dropdown
+              options:
+                - label: English
+                  value: english
+                - label: Deutsch
+                  value: german
+                - label: English with emojis
+                  value: emoji
+                - label: Custom (use texts below)
+                  value: custom
+        notify_on_start:
+          name: Notify on start
+          default: true
+          selector:
+            boolean:
+        notify_on_done:
+          name: Notify when done
+          default: true
+          selector:
+            boolean:
+        notify_on_reminder:
+          name: Notify on reminder
+          description: Only has an effect if the reminder is enabled below.
+          default: true
+          selector:
+            boolean:
+        notify_extra_data:
+          name: Extra notification data (optional)
+          description: >
+            Added as "data" to every notification, e.g. an Android channel or
+            an iOS interruption level.
+          default: {}
+          selector:
+            object:
+        custom_started_title:
+          name: Custom title - start
+          default: "{{ appliance_name }} started"
+          selector:
+            text:
+        custom_started_message:
+          name: Custom message - start
+          default: "{{ appliance_name }} has been started."
+          selector:
+            text:
+              multiline: true
+        custom_done_title:
+          name: Custom title - done
+          default: "{{ appliance_name }} done"
+          selector:
+            text:
+        custom_done_message:
+          name: Custom message - done
+          default: "Finished after {{ duration }}. It can be emptied."
+          selector:
+            text:
+              multiline: true
+        custom_reminder_title:
+          name: Custom title - reminder
+          default: "{{ appliance_name }} is waiting"
+          selector:
+            text:
+        custom_reminder_message:
+          name: Custom message - reminder
+          default: "Don't forget to empty the {{ appliance_name }}."
+          selector:
+            text:
+              multiline: true
+    start:
+      name: Detect start
+      icon: mdi:play-circle-outline
+      collapsed: true
+      input:
+        start_above:
+          name: Power above (W)
+          default: 10
+          selector:
+            number:
+              min: 0
+              max: 5000
+              step: 0.5
+              unit_of_measurement: W
+              mode: box
+        start_below:
+          name: Power below (W)
+          default: 3000
+          selector:
+            number:
+              min: 0
+              max: 10000
+              step: 1
+              unit_of_measurement: W
+              mode: box
+        start_for:
+          name: Duration
+          default:
+            hours: 0
+            minutes: 0
+            seconds: 10
+          selector:
+            duration:
+        started_actions:
+          name: Actions on start
+          description: Your own actions, run in addition to the built-in notification.
+          default: []
+          selector:
+            action:
+    done:
+      name: Detect done
+      icon: mdi:check-circle-outline
+      collapsed: true
+      input:
+        done_above:
+          name: Power above (W)
+          default: 0.5
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 0.1
+              unit_of_measurement: W
+              mode: box
+        done_below:
+          name: Power below (W)
+          default: 5
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 0.1
+              unit_of_measurement: W
+              mode: box
+        done_for:
+          name: Duration
+          default:
+            hours: 0
+            minutes: 2
+            seconds: 0
+          selector:
+            duration:
+        done_actions:
+          name: Actions when done
+          description: >
+            Your own actions, run in addition to the built-in notification.
+            Variables such as {{ duration }} can be used.
+          default: []
+          selector:
+            action:
+    off_detection:
+      name: Detect off
+      icon: mdi:power-plug-off-outline
+      collapsed: true
+      input:
+        off_below:
+          name: Power below (W)
+          default: 0.5
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 0.1
+              unit_of_measurement: W
+              mode: box
+        off_for:
+          name: Duration
+          default:
+            hours: 0
+            minutes: 2
+            seconds: 0
+          selector:
+            duration:
+    sanity:
+      name: Plausibility check (optional)
+      icon: mdi:shield-check-outline
+      collapsed: true
+      input:
+        min_runtime:
+          name: Minimum run time (minutes)
+          description: >
+            "Done" is only reported if the appliance ran at least this long.
+            Prevents false alerts caused by short power spikes or pauses in
+            the program. 0 = disabled (e.g. 10 recommended).
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 240
+              step: 1
+              unit_of_measurement: min
+              mode: box
+    reminder:
+      name: Reminder if laundry is forgotten (optional)
+      icon: mdi:bell-ring-outline
+      collapsed: true
+      input:
+        reminder_enabled:
+          name: Enable reminder
+          default: false
+          selector:
+            boolean:
+        reminder_after:
+          name: First reminder after
+          description: Time the appliance stays in the "done" state
+          default:
+            hours: 0
+            minutes: 30
+            seconds: 0
+          selector:
+            duration:
+        reminder_count:
+          name: Total number of reminders
+          default: 2
+          selector:
+            number:
+              min: 1
+              max: 10
+              step: 1
+              mode: box
+        reminder_interval:
+          name: Interval between reminders
+          default:
+            hours: 0
+            minutes: 30
+            seconds: 0
+          selector:
+            duration:
+        reminder_actions:
+          name: Actions on reminder
+          description: Your own actions, run in addition to the built-in notification.
+          default: []
+          selector:
+            action:
+
+# restart: A running reminder loop is stopped immediately
+# when the appliance starts again or is switched off.
+mode: restart
+
+variables:
+  appliance_name: !input appliance_name
+  status_select: !input status_select
+  state_off: !input state_off
+  state_on: !input state_on
+  state_done: !input state_done
+  min_runtime: !input min_runtime
+  reminder_enabled: !input reminder_enabled
+  reminder_count: !input reminder_count
+  notify_devices: !input notify_devices
+  notify_preset: !input notify_preset
+  notify_on_start: !input notify_on_start
+  notify_on_done: !input notify_on_done
+  notify_on_reminder: !input notify_on_reminder
+  custom_started_title: !input custom_started_title
+  custom_started_message: !input custom_started_message
+  custom_done_title: !input custom_done_title
+  custom_done_message: !input custom_done_message
+  custom_reminder_title: !input custom_reminder_title
+  custom_reminder_message: !input custom_reminder_message
+  # Run time = time since the last state change (i.e. since "ein")
+  run_seconds: >
+    {{ (now() - states[status_select].last_changed).total_seconds() | int(0) }}
+  run_minutes: "{{ run_seconds // 60 }}"
+  duration: >
+    {% set h = run_seconds // 3600 %}{% set m = (run_seconds % 3600) // 60 %}{{ (h ~ ' h ') if h > 0 else '' }}{{ m }} min
+  # Message presets, keyed by trigger id (started / done / reminder)
+  texts:
+    english:
+      started:
+        title: "{{ appliance_name }} started"
+        message: "{{ appliance_name }} has been started."
+      done:
+        title: "{{ appliance_name }} done"
+        message: "Finished after {{ duration }}. It can be emptied ;-)"
+      reminder:
+        title: "{{ appliance_name }} is waiting"
+        message: "Don't forget to empty the {{ appliance_name }}."
+    german:
+      started:
+        title: "{{ appliance_name }} gestartet"
+        message: "{{ appliance_name }} wurde gestartet."
+      done:
+        title: "{{ appliance_name }} fertig"
+        message: "Fertig nach {{ duration }}. Kann ausgeräumt werden ;-)"
+      reminder:
+        title: "{{ appliance_name }} wartet"
+        message: "Nicht vergessen: {{ appliance_name }} ausräumen."
+    emoji:
+      started:
+        title: "▶️ {{ appliance_name }} started"
+        message: "{{ appliance_name }} is running."
+      done:
+        title: "✅ {{ appliance_name }} done"
+        message: "Finished after {{ duration }}. Time to empty it 🧺"
+      reminder:
+        title: "⏰ {{ appliance_name }} is waiting"
+        message: "The laundry is still inside 🧺"
+    custom:
+      started:
+        title: "{{ custom_started_title }}"
+        message: "{{ custom_started_message }}"
+      done:
+        title: "{{ custom_done_title }}"
+        message: "{{ custom_done_message }}"
+      reminder:
+        title: "{{ custom_reminder_title }}"
+        message: "{{ custom_reminder_message }}"
+  notify_title: >
+    {{ texts[notify_preset].get(trigger.id | default(''), {}).get('title', '') }}
+  notify_message: >
+    {{ texts[notify_preset].get(trigger.id | default(''), {}).get('message', '') }}
+
+triggers:
+  - trigger: numeric_state
+    id: started
+    entity_id: !input power_sensor
+    above: !input start_above
+    below: !input start_below
+    for: !input start_for
+  - trigger: numeric_state
+    id: done
+    entity_id: !input power_sensor
+    above: !input done_above
+    below: !input done_below
+    for: !input done_for
+  - trigger: numeric_state
+    id: "off"
+    entity_id: !input power_sensor
+    below: !input off_below
+    for: !input off_for
+  - trigger: state
+    id: reminder
+    entity_id: !input status_select
+    to: !input state_done
+    for: !input reminder_after
+
+actions:
+  - choose:
+      # Started: only if off or done
+      - conditions:
+          - condition: trigger
+            id: started
+          - condition: template
+            value_template: "{{ states(status_select) in [state_off, state_done] }}"
+        sequence:
+          - action: input_select.select_option
+            target:
+              entity_id: !input status_select
+            data:
+              option: "{{ state_on }}"
+          - alias: Custom actions on start
+            sequence: !input started_actions
+          - if:
+              - condition: template
+                value_template: "{{ notify_on_start and (notify_devices | length) > 0 }}"
+            then:
+              - alias: Mobile notification on start
+                repeat:
+                  for_each: "{{ notify_devices }}"
+                  sequence:
+                    - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                      continue_on_error: true
+                      data:
+                        title: "{{ notify_title }}"
+                        message: "{{ notify_message }}"
+                        data: !input notify_extra_data
+
+      # Done: only if running and minimum run time reached
+      - conditions:
+          - condition: trigger
+            id: done
+          - condition: template
+            value_template: "{{ states(status_select) == state_on }}"
+          - condition: template
+            value_template: "{{ run_seconds >= (min_runtime | float(0)) * 60 }}"
+        sequence:
+          - action: input_select.select_option
+            target:
+              entity_id: !input status_select
+            data:
+              option: "{{ state_done }}"
+          - alias: Custom actions when done
+            sequence: !input done_actions
+          - if:
+              - condition: template
+                value_template: "{{ notify_on_done and (notify_devices | length) > 0 }}"
+            then:
+              - alias: Mobile notification when done
+                repeat:
+                  for_each: "{{ notify_devices }}"
+                  sequence:
+                    - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                      continue_on_error: true
+                      data:
+                        title: "{{ notify_title }}"
+                        message: "{{ notify_message }}"
+                        data: !input notify_extra_data
+
+      # Off: only if running or done
+      - conditions:
+          - condition: trigger
+            id: "off"
+          - condition: template
+            value_template: "{{ states(status_select) in [state_on, state_done] }}"
+        sequence:
+          - action: input_select.select_option
+            target:
+              entity_id: !input status_select
+            data:
+              option: "{{ state_off }}"
+
+      # Reminder: as long as the state is "done"
+      - conditions:
+          - condition: trigger
+            id: reminder
+          - condition: template
+            value_template: "{{ reminder_enabled }}"
+        sequence:
+          - repeat:
+              while:
+                - condition: template
+                  value_template: "{{ states(status_select) == state_done }}"
+                - condition: template
+                  value_template: "{{ repeat.index <= (reminder_count | int(1)) }}"
+              sequence:
+                - variables:
+                    reminder_no: "{{ repeat.index }}"
+                - alias: Custom actions on reminder
+                  sequence: !input reminder_actions
+                - if:
+                    - condition: template
+                      value_template: "{{ notify_on_reminder and (notify_devices | length) > 0 }}"
+                  then:
+                    - alias: Mobile notification on reminder
+                      repeat:
+                        for_each: "{{ notify_devices }}"
+                        sequence:
+                          - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                            continue_on_error: true
+                            data:
+                              title: "{{ notify_title }}"
+                              message: >-
+                                {{ notify_message }}{{ (' (' ~ reminder_no ~ '/' ~ reminder_count ~ ')') if notify_preset != 'custom' else '' }}
+                              data: !input notify_extra_data
+                - delay: !input reminder_interval
