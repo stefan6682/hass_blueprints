@@ -1,0 +1,232 @@
+blueprint:
+  name: 3D Printer Print Job Notifications
+  description: >
+    # 3D Printer Print Job Notifications
+    
+    **Version 0.2**
+    
+    
+    Sends a mobile notification when a print job starts (with a camera snapshot),
+    when it finishes (with the print duration), and when it ends abnormally
+    (error, stopped, cancelled, ...). All notifications share one tag/group so
+    each new one replaces the previous one. Originally built for the Prusa
+    CORE One, but works with any printer exposing a status sensor.
+  domain: automation
+  input:
+    printer_status:
+      name: Printer status sensor
+      description: Sensor whose state changes to "printing", "finished", etc.
+      selector:
+        entity:
+          domain: sensor
+    printer_filename:
+      name: Print job filename sensor
+      description: Sensor holding the name of the current print job.
+      selector:
+        entity:
+          domain: sensor
+    printer_camera:
+      name: Printer camera
+      description: Camera used to take a snapshot when the job starts.
+      selector:
+        entity:
+          domain: camera
+    start_state:
+      name: Printing state
+      description: State of the status sensor that means "job running".
+      default: printing
+      selector:
+        text:
+    finished_state:
+      name: Finished state
+      description: State of the status sensor that means "job finished".
+      default: finished
+      selector:
+        text:
+    problem_states:
+      name: Abnormal end states
+      description: >
+        States that mean the job ended without finishing. Check which
+        state names your printer integration actually reports. Remove all
+        entries to disable these notifications.
+      default:
+        - error
+        - stopped
+        - cancelled
+      selector:
+        text:
+          multiple: true
+    snapshot_file:
+      name: Snapshot file path
+      description: Filesystem path where the snapshot is saved.
+      default: /config/www/tmp/prusa_core_one_active_job.jpg
+      selector:
+        text:
+    snapshot_url:
+      name: Snapshot URL for notification
+      description: Path of the same file as seen by the companion app.
+      default: /local/tmp/prusa_core_one_active_job.jpg
+      selector:
+        text:
+    notify_services:
+      name: Notify services
+      description: >
+        One or more notify actions, e.g. notify.mobile_app_oneplus_15.
+        Add one entry per device.
+      default: []
+      selector:
+        text:
+          multiple: true
+    notification_tag:
+      name: Notification tag
+      description: >
+        Notifications with the same tag replace each other, so "finished"
+        replaces "started".
+      default: prusa_print_job
+      selector:
+        text:
+    notification_group:
+      name: Notification group
+      description: Groups the printer notifications together in the shade.
+      default: 3d_printer
+      selector:
+        text:
+    start_title:
+      name: Job started title
+      default: Prusa CORE One + Print Job started
+      selector:
+        text:
+    finished_title:
+      name: Job finished title
+      default: Prusa CORE One + Print Job finished
+      selector:
+        text:
+    problem_title:
+      name: Job problem title
+      default: Prusa CORE One + Print Job failed
+      selector:
+        text:
+    trigger_delay:
+      name: Trigger delay
+      description: How long the state must be held before notifying.
+      default:
+        hours: 0
+        minutes: 0
+        seconds: 1
+      selector:
+        duration:
+
+mode: single
+
+variables:
+  filename_entity: !input printer_filename
+  snapshot_url: !input snapshot_url
+  notify_services: !input notify_services
+  notification_tag: !input notification_tag
+  notification_group: !input notification_group
+  start_title: !input start_title
+  finished_title: !input finished_title
+  problem_title: !input problem_title
+  # Duration = time the status sensor spent in its previous state
+  # (the "printing" state) before this trigger fired.
+  duration_text: >-
+    {% if trigger.from_state is not none and trigger.to_state is not none %}
+      {% set s = (as_timestamp(trigger.to_state.last_changed)
+                  - as_timestamp(trigger.from_state.last_changed)) | int %}
+      {% set h = s // 3600 %}
+      {% set m = (s % 3600) // 60 %}
+      {% if h > 0 %}{{ h }} h {{ m }} min{% else %}{{ m }} min{% endif %}
+    {% endif %}
+  filename: "{{ states(filename_entity) }}"
+
+triggers:
+  - trigger: state
+    id: started
+    entity_id: !input printer_status
+    from: null
+    to: !input start_state
+    for: !input trigger_delay
+  - trigger: state
+    id: finished
+    entity_id: !input printer_status
+    from: !input start_state
+    to: !input finished_state
+    for: !input trigger_delay
+  - trigger: state
+    id: problem
+    entity_id: !input printer_status
+    from: !input start_state
+    to: !input problem_states
+    for: !input trigger_delay
+
+conditions: []
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: started
+        sequence:
+          - action: camera.snapshot
+            metadata: {}
+            target:
+              entity_id: !input printer_camera
+            data:
+              filename: !input snapshot_file
+          - repeat:
+              for_each: "{{ notify_services }}"
+              sequence:
+                - action: "{{ repeat.item }}"
+                  metadata: {}
+                  data:
+                    title: "{{ start_title }}"
+                    message: "{{ filename }}"
+                    data:
+                      image: "{{ snapshot_url }}"
+                      tag: "{{ notification_tag }}"
+                      group: "{{ notification_group }}"
+                      push:
+                        thread-id: "{{ notification_group }}"
+      - conditions:
+          - condition: trigger
+            id: finished
+        sequence:
+          - repeat:
+              for_each: "{{ notify_services }}"
+              sequence:
+                - action: "{{ repeat.item }}"
+                  metadata: {}
+                  data:
+                    title: "{{ finished_title }}"
+                    message: >-
+                      {{ filename }}{% if duration_text | trim != '' %}
+                      (took {{ duration_text | trim }}){% endif %}
+                    data:
+                      image: "{{ snapshot_url }}"
+                      tag: "{{ notification_tag }}"
+                      group: "{{ notification_group }}"
+                      push:
+                        thread-id: "{{ notification_group }}"
+      - conditions:
+          - condition: trigger
+            id: problem
+        sequence:
+          - repeat:
+              for_each: "{{ notify_services }}"
+              sequence:
+                - action: "{{ repeat.item }}"
+                  metadata: {}
+                  data:
+                    title: "{{ problem_title }}"
+                    message: >-
+                      {{ filename }}: {{ trigger.to_state.state }}{% if
+                      duration_text | trim != '' %} after
+                      {{ duration_text | trim }}{% endif %}
+                    data:
+                      image: "{{ snapshot_url }}"
+                      tag: "{{ notification_tag }}"
+                      group: "{{ notification_group }}"
+                      push:
+                        thread-id: "{{ notification_group }}"
+                      ttl: 0
+                      priority: high
