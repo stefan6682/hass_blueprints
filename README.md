@@ -1,7 +1,16 @@
 # hass_blueprints
 Home Assistant blueprints
 
+<br>
+<b>3d_printer_print_job_notifications.yaml</b>
 
+    Sends a mobile notification when a print job starts (with a camera snapshot),
+    when it finishes (with the print duration), and when it ends abnormally
+    (error, stopped, cancelled, ...). All notifications share one tag/group so
+    each new one replaces the previous one. Originally built for the Prusa
+    CORE One, but works with any printer exposing a status sensor.
+
+    
 <br>
 <b>appliance_status_en.yaml</b>
 
