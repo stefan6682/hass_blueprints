@@ -1,0 +1,388 @@
+blueprint:
+  name: Motion-activated light++
+  description: >
+    # Motion-activated light++
+    
+    **Version 0.8**
+    
+    
+    Turns on light(s) when any of the selected motion or presence sensors
+    detects something and turns them off again once ALL selected sensors have
+    reported nothing for a configurable time. Motion sensors, presence
+    (mmWave) sensors and occupancy sensors can be mixed freely.
+
+
+    Features: optional darkness condition (lux sensor or sun), optional
+    pre-off warning (dims the light before switching it off), optional time
+    window, optional "skip if light is already on", manual-off detection (if
+    someone switches the light off by hand while there is still motion or
+    presence, it stays off until the sensors have cleared), and a cool-down
+    after the light has been turned off.
+  domain: automation
+  author: Claude
+  input:
+    sensors:
+      name: Motion / presence sensor(s)
+      description: >
+        One or more motion, presence or occupancy sensors. The light turns on
+        when any of them detects something and turns off after all of them
+        have been clear for the wait time.
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+              device_class:
+                - motion
+                - presence
+                - occupancy
+          multiple: true
+    light_target:
+      name: Light(s)
+      description: The light(s) to switch.
+      selector:
+        entity:
+          domain: light
+          multiple: true
+    turn_on_scene:
+      name: Scene to activate (optional)
+      description: >
+        Optional scene to activate instead of simply turning the light(s) on,
+        e.g. for a specific brightness or color. The light(s) above are still
+        needed: they are switched off again, and their state is used for
+        "already on" and manual-off detection. Leave empty to just turn the
+        light(s) on.
+      default: []
+      selector:
+        entity:
+          domain: scene
+          multiple: true
+    wait_time:
+      name: Wait time before turning off
+      description: >
+        How long all sensors must report nothing before the light is turned
+        off (or, if the pre-off warning is enabled, before the warning
+        starts). If your presence sensor has its own clear delay, you can
+        keep this short.
+      default:
+        minutes: 2
+      selector:
+        duration:
+    darkness_condition:
+      name: Darkness condition
+      description: >
+        Optionally only turn the light on when it is dark. This is checked
+        only when the automation starts, so the light itself brightening the
+        room does not turn it off again.
+      default: disabled
+      selector:
+        select:
+          options:
+            - label: Disabled (always run)
+              value: disabled
+            - label: Lux sensor below threshold
+              value: lux
+            - label: Sun below horizon
+              value: sun
+    lux_sensor:
+      name: Lux sensor
+      description: Illuminance sensor (only used if "Lux sensor" is selected above).
+      default: []
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              device_class: illuminance
+          multiple: true
+    lux_threshold:
+      name: Lux threshold
+      description: >
+        The light is only turned on if the illuminance is below this value
+        (only used if "Lux sensor" is selected above).
+      default: 50
+      selector:
+        number:
+          min: 0
+          max: 1000
+          step: 1
+          unit_of_measurement: lx
+          mode: box
+    use_pre_off_warning:
+      name: Use pre-off warning
+      description: >
+        Before turning the light off, dim it for a short time. If motion or
+        presence is detected during the warning, the previous brightness is
+        restored and the wait starts over. Only works with dimmable lights.
+        The previous state is remembered in a temporary scene (lost on a
+        Home Assistant restart).
+      default: false
+      selector:
+        boolean:
+    warning_time:
+      name: Warning duration
+      description: >
+        How long the light stays dimmed before it is turned off (only used if
+        the pre-off warning is enabled). The total time the light stays on
+        after the last motion is the wait time plus this duration.
+      default:
+        seconds: 30
+      selector:
+        duration:
+    warning_brightness:
+      name: Warning brightness
+      description: Brightness during the warning (only used if enabled above).
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    skip_if_on:
+      name: Do not run if light is already on
+      description: >
+        If enabled, motion is ignored while the light is already on
+        (e.g. switched on manually), and the light will not be turned off
+        by this automation.
+      default: true
+      selector:
+        boolean:
+    manual_off_detection:
+      name: Manual-off detection
+      description: >
+        If enabled and the light is switched off by hand while there is still
+        motion or presence, the automation will not turn it back on until
+        the sensors have cleared.
+      default: true
+      selector:
+        boolean:
+    use_time_window:
+      name: Use time window
+      description: Only run the automation between the start and end time below.
+      default: false
+      selector:
+        boolean:
+    time_start:
+      name: Time window start
+      description: Start of the active time window (only used if enabled above).
+      default: "18:00:00"
+      selector:
+        time:
+    time_end:
+      name: Time window end
+      description: >
+        End of the active time window (only used if enabled above). May be
+        earlier than the start time to span midnight, e.g. 18:00 to 06:00.
+      default: "06:00:00"
+      selector:
+        time:
+    deactivation_timeout:
+      name: Deactivation timeout
+      description: >
+        Cool-down after the light has been turned off. Motion detected
+        during this time is ignored. Set to 0 to disable.
+      default:
+        seconds: 10
+      selector:
+        duration:
+
+mode: single
+max_exceeded: silent
+
+variables:
+  sensors: !input sensors
+  lights: !input light_target
+  turn_on_scene: !input turn_on_scene
+  skip_if_on: !input skip_if_on
+  manual_off_detection: !input manual_off_detection
+  use_time_window: !input use_time_window
+  darkness_condition: !input darkness_condition
+  lux_sensor: !input lux_sensor
+  lux_threshold: !input lux_threshold
+  use_pre_off_warning: !input use_pre_off_warning
+  warning_brightness: !input warning_brightness
+  wait_time: !input wait_time
+  warning_time: !input warning_time
+  wait_seconds: >
+    {{ (wait_time.days | default(0) | int * 86400)
+       + (wait_time.hours | default(0) | int * 3600)
+       + (wait_time.minutes | default(0) | int * 60)
+       + (wait_time.seconds | default(0) | int) }}
+  warning_seconds: >
+    {{ (warning_time.days | default(0) | int * 86400)
+       + (warning_time.hours | default(0) | int * 3600)
+       + (warning_time.minutes | default(0) | int * 60)
+       + (warning_time.seconds | default(0) | int) }}
+  # Temporary scene used to remember/restore brightness for the warning
+  snapshot_id: "motion_light_{{ lights | sort | join('_') | slugify }}"
+
+trigger:
+  - platform: state
+    entity_id: !input sensors
+    to: "on"
+
+condition:
+  # Darkness condition (always true if disabled)
+  - condition: template
+    value_template: >
+      {% if darkness_condition == 'lux' %}
+        {{ (lux_sensor | count > 0) and (states(lux_sensor | first) | float(999999)) < (lux_threshold | float) }}
+      {% elif darkness_condition == 'sun' %}
+        {{ is_state('sun.sun', 'below_horizon') }}
+      {% else %}
+        true
+      {% endif %}
+  # Time window (skipped if not enabled)
+  - condition: or
+    conditions:
+      - condition: template
+        value_template: "{{ not use_time_window }}"
+      - condition: time
+        after: !input time_start
+        before: !input time_end
+  # Skip if light already on (skipped if not enabled)
+  - condition: or
+    conditions:
+      - condition: template
+        value_template: "{{ not skip_if_on }}"
+      - condition: state
+        entity_id: !input light_target
+        state: "off"
+
+action:
+  # Turn on. If a pre-off warning dimmed the light last time, restore the
+  # remembered brightness instead of coming back dim.
+  - choose:
+      # A scene is configured: activate it instead of turning the lights on
+      - conditions:
+          - condition: template
+            value_template: "{{ turn_on_scene | count > 0 }}"
+        sequence:
+          - service: scene.turn_on
+            target:
+              entity_id: !input turn_on_scene
+      - conditions:
+          - condition: template
+            value_template: >
+              {{ use_pre_off_warning
+                 and (expand(lights) | selectattr('state', 'eq', 'on') | list | count == 0)
+                 and (states.scene | selectattr('entity_id', 'eq', 'scene.' ~ snapshot_id) | list | count > 0) }}
+        sequence:
+          - service: scene.turn_on
+            target:
+              entity_id: "scene.{{ snapshot_id }}"
+    default:
+      - service: light.turn_on
+        target:
+          entity_id: !input light_target
+
+  # Give the light a moment to report "on" so it isn't mistaken for a
+  # manual switch-off below.
+  - wait_template: >
+      {{ expand(lights) | selectattr('state', 'eq', 'on') | list | count > 0 }}
+    timeout: 5
+    continue_on_timeout: true
+
+  - repeat:
+      sequence:
+        # Phase 1: stay on until all sensors have been clear for the wait
+        # time, or until the light is switched off manually (if detection is
+        # enabled).
+        - repeat:
+            sequence:
+              - wait_for_trigger:
+                  - platform: state
+                    entity_id: !input sensors
+                  - platform: state
+                    entity_id: !input light_target
+                    to: "off"
+                timeout: "{{ [wait_seconds | int, 1] | max }}"
+                continue_on_timeout: true
+            until:
+              - condition: or
+                conditions:
+                  - condition: template
+                    value_template: >
+                      {{ manual_off_detection and
+                         expand(lights) | selectattr('state', 'eq', 'on') | list | count == 0 }}
+                  - condition: template
+                    value_template: >
+                      {% set s = expand(sensors) %}
+                      {{ (s | count > 0)
+                         and (s | selectattr('state', 'eq', 'on') | list | count == 0)
+                         and ((now() - (s | map(attribute='last_changed') | max)).total_seconds()
+                              >= (wait_seconds | int)) }}
+
+        # Phase 2 (optional): dim as a warning. If motion/presence returns,
+        # restore the previous brightness and go back to phase 1.
+        - if:
+            - condition: template
+              value_template: >
+                {{ use_pre_off_warning and not (manual_off_detection and
+                   expand(lights) | selectattr('state', 'eq', 'on') | list | count == 0) }}
+          then:
+            - service: scene.create
+              data:
+                scene_id: "{{ snapshot_id }}"
+                snapshot_entities: "{{ lights }}"
+            - service: light.turn_on
+              target:
+                entity_id: !input light_target
+              data:
+                brightness_pct: "{{ warning_brightness | int }}"
+                transition: 1
+            - wait_for_trigger:
+                - platform: state
+                  id: resume
+                  entity_id: !input sensors
+                  to: "on"
+                - platform: state
+                  id: light_off
+                  entity_id: !input light_target
+                  to: "off"
+              timeout: "{{ [warning_seconds | int, 1] | max }}"
+              continue_on_timeout: true
+            - if:
+                - condition: template
+                  value_template: >
+                    {{ wait.trigger is not none and wait.trigger.id == 'resume' }}
+              then:
+                - service: scene.turn_on
+                  target:
+                    entity_id: "scene.{{ snapshot_id }}"
+      until:
+        - condition: or
+          conditions:
+            # No warning: one pass is enough
+            - condition: template
+              value_template: "{{ not use_pre_off_warning }}"
+            # Light switched off by hand
+            - condition: template
+              value_template: >
+                {{ manual_off_detection and
+                   expand(lights) | selectattr('state', 'eq', 'on') | list | count == 0 }}
+            # Warning ran through without any motion or presence
+            - condition: template
+              value_template: >
+                {% set s = expand(sensors) %}
+                {{ (s | count > 0)
+                   and (s | selectattr('state', 'eq', 'on') | list | count == 0)
+                   and ((now() - (s | map(attribute='last_changed') | max)).total_seconds()
+                        >= (warning_seconds | int)) }}
+
+  - if:
+      - condition: template
+        value_template: >
+          {{ manual_off_detection and
+             expand(lights) | selectattr('state', 'eq', 'on') | list | count == 0 }}
+    then:
+      # Light was switched off by hand: do nothing until all sensors clear,
+      # so it is not turned back on while the same motion is still active.
+      - wait_template: >
+          {{ expand(sensors) | selectattr('state', 'eq', 'on') | list | count == 0 }}
+    else:
+      - service: light.turn_off
+        target:
+          entity_id: !input light_target
+
+  # Cool-down: with mode "single", triggers during this delay are ignored.
+  - delay: !input deactivation_timeout
