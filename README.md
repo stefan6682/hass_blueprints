@@ -10,6 +10,22 @@ Home Assistant blueprints
     within a time window and only if the room's current setpoint is below a
     limit.
 
+
+<br>
+<b>Motion-activated light++_v0.8.yaml</b>
+
+    Turns on light(s) when any of the selected motion or presence sensors
+    detects something and turns them off again once ALL selected sensors have
+    reported nothing for a configurable time. Motion sensors, presence
+    (mmWave) sensors and occupancy sensors can be mixed freely.
+
+    Features: optional darkness condition (lux sensor or sun), optional
+    pre-off warning (dims the light before switching it off), optional time
+    window, optional "skip if light is already on", manual-off detection (if
+    someone switches the light off by hand while there is still motion or
+    presence, it stays off until the sensors have cleared), and a cool-down
+    after the light has been turned off.
+
 <br>
 <b>Window_open_and_Heating_Protection.yaml</b>
 
