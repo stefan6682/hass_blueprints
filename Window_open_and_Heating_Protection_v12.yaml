@@ -1,9 +1,9 @@
 blueprint:
-  name: Window open and Heating Protection
+  name: Window Heating Protection
   description: >
     # Window open and Heating Protection
   
-    **Version: 0.12.1**
+    **Version: 0.12.2**
     
     
     Turns off thermostat(s) when a window is opened or tilted and restores their
@@ -13,7 +13,7 @@ blueprint:
     buttons (turn heating back on / snooze). Notifications are dismissed when
     the window closes.
   domain: automation
-  author: Stefan Altenbuchner + ChatGPT & Claude - 20-11-2026
+  author: Stefan Altenbuchner + ChatGPT & Claude - 01-12-2026
   homeassistant:
     min_version: 2024.10.0
   input:
@@ -61,6 +61,16 @@ blueprint:
           default: window_heating_snapshot
           selector:
             text:
+        skip_restore_if_on:
+          name: Don't restore if heating was turned on meanwhile
+          description: >
+            If enabled and a thermostat was switched on again (manually or by
+            another automation) while the window was open, the saved settings
+            are NOT restored, so your changes are kept. With several
+            thermostats, restoring is skipped as soon as one of them is on.
+          default: false
+          selector:
+            boolean:
     timing:
       name: Delays
       icon: mdi:timer-outline
@@ -197,6 +207,7 @@ variables:
   outdoor_sensor: !input outdoor_sensor
   scene_id: !input scene_id
   climate_entities: !input climate_entities
+  skip_restore_if_on: !input skip_restore_if_on
   scene_entity: "scene.{{ scene_id }}"
   cold_threshold: !input cold_threshold
   cold_duration: !input cold_duration
@@ -291,9 +302,17 @@ actions:
                 value_template: >
                   {{ scene_entity in states.scene | map(attribute='entity_id') | list }}
             then:
-              - action: scene.turn_on
-                target:
-                  entity_id: "{{ scene_entity }}"
+              - if:
+                  - condition: template
+                    value_template: >
+                      {{ not (skip_restore_if_on
+                              and (expand(climate_entities)
+                                   | rejectattr('state', 'in', ['off', 'unavailable', 'unknown'])
+                                   | list | count) > 0) }}
+                then:
+                  - action: scene.turn_on
+                    target:
+                      entity_id: "{{ scene_entity }}"
               - action: scene.delete
                 target:
                   entity_id: "{{ scene_entity }}"
@@ -379,9 +398,17 @@ actions:
                           value_template: >
                             {{ scene_entity in states.scene | map(attribute='entity_id') | list }}
                       then:
-                        - action: scene.turn_on
-                          target:
-                            entity_id: "{{ scene_entity }}"
+                        - if:
+                            - condition: template
+                              value_template: >
+                                {{ not (skip_restore_if_on
+                                        and (expand(climate_entities)
+                                             | rejectattr('state', 'in', ['off', 'unavailable', 'unknown'])
+                                             | list | count) > 0) }}
+                          then:
+                            - action: scene.turn_on
+                              target:
+                                entity_id: "{{ scene_entity }}"
                         - action: scene.delete
                           target:
                             entity_id: "{{ scene_entity }}"
