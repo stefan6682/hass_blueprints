@@ -3,7 +3,7 @@ blueprint:
   description: >
     # Window open and Heating Protection
   
-    **Version: 0.12.3**
+    **Version: 0.12.4**
     
     
     Turns off thermostat(s) when a window is opened or tilted and restores their
@@ -219,6 +219,82 @@ blueprint:
               max: 720
               unit_of_measurement: min
               mode: box
+    extra_notifications:
+      name: Extra notifications
+      icon: mdi:bell-plus
+      collapsed: true
+      input:
+        notify_outdoor_offline:
+          name: Notify when the outdoor sensor is offline
+          description: >
+            Sends a notice if the outdoor temperature sensor is unavailable or
+            unknown while the window is open. Without it the cold-weather
+            warning cannot work. The notice is cleared when the window is closed.
+          default: true
+          selector:
+            boolean:
+        outdoor_offline_delay:
+          name: Outdoor sensor offline delay
+          description: >
+            How long the outdoor sensor must stay offline before the notice is
+            sent (when the window is already open at that time).
+          default:
+            hours: 0
+            minutes: 10
+            seconds: 0
+          selector:
+            duration:
+        offline_title:
+          name: Sensor offline title
+          default: Outdoor sensor offline
+          selector:
+            text:
+        offline_message:
+          name: Sensor offline message
+          default: >-
+            The outdoor temperature sensor is not available, so the
+            cold-weather warning cannot work while the window is open.
+          selector:
+            text:
+        notify_watchdog:
+          name: Notify when the watchdog acts
+          description: >
+            Sends a notice when the watchdog switches a thermostat off again
+            (requires the Watchdog option to be enabled).
+          default: false
+          selector:
+            boolean:
+        watchdog_title:
+          name: Watchdog title
+          default: Heating switched off again
+          selector:
+            text:
+        watchdog_message:
+          name: Watchdog message
+          description: The thermostat name is appended automatically.
+          default: >-
+            A thermostat was switched on while the window is open, so it was
+            switched off again.
+          selector:
+            text:
+        notify_restored:
+          name: Confirm when heating is restored
+          description: >
+            Sends a notice when the window is closed and the thermostat
+            settings have been restored.
+          default: false
+          selector:
+            boolean:
+        restored_title:
+          name: Heating restored title
+          default: Heating restored
+          selector:
+            text:
+        restored_message:
+          name: Heating restored message
+          default: The window is closed. The thermostat settings have been restored.
+          selector:
+            text:
 
 mode: restart
 
@@ -241,6 +317,15 @@ variables:
   reminder_message: !input reminder_message
   enable_buttons: !input enable_buttons
   snooze_minutes: !input snooze_minutes
+  notify_outdoor_offline: !input notify_outdoor_offline
+  offline_title: !input offline_title
+  offline_message: !input offline_message
+  notify_watchdog: !input notify_watchdog
+  watchdog_title: !input watchdog_title
+  watchdog_message: !input watchdog_message
+  notify_restored: !input notify_restored
+  restored_title: !input restored_title
+  restored_message: !input restored_message
   notify_tag: "window_heating_{{ scene_id }}"
   action_heat_on: "HEAT_ON_{{ scene_id }}"
   action_snooze: "SNOOZE_{{ scene_id }}"
@@ -280,16 +365,24 @@ triggers:
       - unknown
     for: !input watchdog_delay
     id: heating_on
+  # Outdoor sensor has been offline for a while
+  - trigger: state
+    entity_id: !input outdoor_sensor
+    to:
+      - unavailable
+      - unknown
+    for: !input outdoor_offline_delay
+    id: outdoor_offline
 
-# Ignore the watchdog trigger unless the watchdog is enabled and a window is
-# open. Checked before the run starts, so an ignored trigger never restarts
-# (and never resets) a running warning timer.
+# Ignore the watchdog and outdoor-offline triggers unless they are enabled and a
+# window is open. Checked before the run starts, so an ignored trigger never
+# restarts (and never resets) a running warning timer.
 conditions:
   - condition: template
     value_template: >
-      {{ trigger.id != 'heating_on'
-         or (watchdog_enabled
-             and (is_state(door_sensor, 'on') or is_state(tilt_sensor, 'on'))) }}
+      {% set window_open = is_state(door_sensor, 'on') or is_state(tilt_sensor, 'on') %}
+      {{ (trigger.id != 'heating_on' or (watchdog_enabled and window_open))
+         and (trigger.id != 'outdoor_offline' or (notify_outdoor_offline and window_open)) }}
 
 actions:
   # Do nothing while a window sensor is unavailable or unknown
@@ -354,6 +447,20 @@ actions:
                   - action: scene.turn_on
                     target:
                       entity_id: "{{ scene_entity }}"
+                  - if:
+                      - condition: template
+                        value_template: "{{ notify_restored }}"
+                    then:
+                      - alias: Confirm that heating was restored
+                        repeat:
+                          for_each: !input notify_devices
+                          sequence:
+                            - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                              data:
+                                title: "{{ restored_title }}"
+                                message: "{{ restored_message }}"
+                                data:
+                                  tag: "{{ notify_tag }}_restored"
               - action: scene.delete
                 target:
                   entity_id: "{{ scene_entity }}"
@@ -375,6 +482,52 @@ actions:
           - action: climate.turn_off
             target:
               entity_id: "{{ trigger.entity_id }}"
+          - if:
+              - condition: template
+                value_template: "{{ notify_watchdog }}"
+            then:
+              - variables:
+                  thermostat_name: >-
+                    {{ state_attr(trigger.entity_id, 'friendly_name') or trigger.entity_id }}
+              - alias: Notify that the watchdog acted
+                repeat:
+                  for_each: !input notify_devices
+                  sequence:
+                    - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                      data:
+                        title: "{{ watchdog_title }}"
+                        message: "{{ watchdog_message }} Thermostat: {{ thermostat_name }}."
+                        data:
+                          tag: "{{ notify_tag }}_watchdog"
+
+  # Outdoor sensor offline while the window is open: send a notice and stop,
+  # because without a temperature the cold-weather warning cannot be judged
+  - if:
+      - condition: trigger
+        id:
+          - window_opened
+          - window_tilted
+          - outdoor_offline
+      - condition: template
+        value_template: >
+          {{ (is_state(door_sensor, 'on') or is_state(tilt_sensor, 'on'))
+             and states(outdoor_sensor) in ['unavailable', 'unknown'] }}
+    then:
+      - if:
+          - condition: template
+            value_template: "{{ notify_outdoor_offline }}"
+        then:
+          - alias: Notify that the outdoor sensor is offline
+            repeat:
+              for_each: !input notify_devices
+              sequence:
+                - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                  data:
+                    title: "{{ offline_title }}"
+                    message: "{{ offline_message }}"
+                    data:
+                      tag: "{{ notify_tag }}"
+      - stop: Outdoor sensor offline
 
   # Cold weather warning: only continue if the window is open and it is cold
   - condition: template
