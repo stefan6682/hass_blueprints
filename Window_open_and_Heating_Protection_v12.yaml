@@ -3,7 +3,7 @@ blueprint:
   description: >
     # Window open and Heating Protection
   
-    **Version: 0.12.2**
+    **Version: 0.12.3**
     
     
     Turns off thermostat(s) when a window is opened or tilted and restores their
@@ -71,6 +71,27 @@ blueprint:
           default: false
           selector:
             boolean:
+        watchdog_enabled:
+          name: Watchdog
+          description: >
+            If a thermostat is switched on again (manually or by another
+            automation) while the window is still open or tilted, switch it
+            off again. The saved settings are kept and restored as usual once
+            the window is closed.
+          default: false
+          selector:
+            boolean:
+        watchdog_delay:
+          name: Watchdog delay
+          description: >
+            How long the thermostat must stay on before the watchdog switches
+            it off again. A short delay avoids fighting with quick changes.
+          default:
+            hours: 0
+            minutes: 0
+            seconds: 10
+          selector:
+            duration:
     timing:
       name: Delays
       icon: mdi:timer-outline
@@ -208,6 +229,7 @@ variables:
   scene_id: !input scene_id
   climate_entities: !input climate_entities
   skip_restore_if_on: !input skip_restore_if_on
+  watchdog_enabled: !input watchdog_enabled
   scene_entity: "scene.{{ scene_id }}"
   cold_threshold: !input cold_threshold
   cold_duration: !input cold_duration
@@ -249,6 +271,25 @@ triggers:
     entity_id: !input outdoor_sensor
     below: !input cold_threshold
     id: cold
+  # Watchdog: a thermostat was switched on (from "off") and stays on
+  - trigger: state
+    entity_id: !input climate_entities
+    from: "off"
+    not_to:
+      - unavailable
+      - unknown
+    for: !input watchdog_delay
+    id: heating_on
+
+# Ignore the watchdog trigger unless the watchdog is enabled and a window is
+# open. Checked before the run starts, so an ignored trigger never restarts
+# (and never resets) a running warning timer.
+conditions:
+  - condition: template
+    value_template: >
+      {{ trigger.id != 'heating_on'
+         or (watchdog_enabled
+             and (is_state(door_sensor, 'on') or is_state(tilt_sensor, 'on'))) }}
 
 actions:
   # Do nothing while a window sensor is unavailable or unknown
@@ -325,6 +366,15 @@ actions:
                     message: clear_notification
                     data:
                       tag: "{{ notify_tag }}"
+
+      # Watchdog: heating was switched on while the window is open -> off again
+      - conditions:
+          - condition: trigger
+            id: heating_on
+        sequence:
+          - action: climate.turn_off
+            target:
+              entity_id: "{{ trigger.entity_id }}"
 
   # Cold weather warning: only continue if the window is open and it is cold
   - condition: template
