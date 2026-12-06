@@ -65,7 +65,7 @@ blueprint:
       default:
         hours: 0
         minutes: 0
-        seconds: 20
+        seconds: 5
       selector:
         duration:
     snapshot_file:
