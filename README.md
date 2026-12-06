@@ -23,7 +23,7 @@ Home Assistant blueprints
 
 
 <br>
-<b>doorbird_two_button_ring_snapshot_to_phone</b>
+<b>doorbird_two_button_ring_snapshot_to_phone.yaml</b>
 
     Fires when either ring button of a DoorBird intercom is pressed, saves a
     camera snapshot, and sends it to one or more phones via the Home Assistant
