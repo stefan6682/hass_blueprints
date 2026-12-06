@@ -24,6 +24,7 @@ blueprint:
     Every ring creates a new, timestamped JPEG there; delete old ones from time
     to time.
   domain: automation
+  author: Claude - 06-12-2026
   homeassistant:
     min_version: 2024.10.0
   input:
