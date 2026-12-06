@@ -23,6 +23,28 @@ Home Assistant blueprints
 
 
 <br>
+<b>doorbird_two_button_ring_snapshot_to_phone</b>
+
+    Fires when either ring button of a DoorBird intercom is pressed, saves a
+    camera snapshot, and sends it to one or more phones via the Home Assistant
+    Companion app. Every button has its own notification settings (target
+    phones, title, message, tap action, urgency, Android channel and an
+    optional "Open door" action button).
+
+
+    Features: per-button cooldown, fallback camera if the main camera is
+    unavailable, and the notification is still delivered if the snapshot
+    fails.
+
+
+    Requires the core DoorBird integration (event entities, HA 2024.x or newer).
+    Snapshots are written to /config/www/doorbird/ and served via /local/doorbird/.
+    Create the /config/www folder once (and restart HA) if it does not exist yet.
+    Every ring creates a new, timestamped JPEG there; delete old ones from time
+    to time.
+
+
+<br>
 <b>Heating - Home Office detection via PC power.yaml</b>
 
     Detects that a PC is in use (power draw stays above a threshold) and
