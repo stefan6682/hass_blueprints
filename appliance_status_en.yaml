@@ -3,7 +3,7 @@ blueprint:
   description: >
     # Appliance Status (washing machine, dryer, ...)
     
-    **Version 0.4.2**
+    **Version 0.4.3**
     
     
     Monitors the power draw of a smart plug/sensor and sets an input_select
@@ -14,7 +14,7 @@ blueprint:
     forgotten.
 
 
-    **Requirement:** The input_select must contain the options aus / ein / fertig
+    **Requirement:** The input_select must contain the options aus / ein / done
     (or whatever labels you choose below).
 
 
@@ -79,7 +79,7 @@ blueprint:
             text:
         state_done:
           name: Label for "done"
-          default: fertig
+          default: done
           selector:
             text:
     mobile:
@@ -98,6 +98,24 @@ blueprint:
               multiple: true
               filter:
                 - integration: mobile_app
+        notify_replace:
+          name: Replace previous notification
+          description: >
+            Uses a notification tag so that "started", "done" and the
+            reminders replace each other on the phone instead of piling up.
+          default: true
+          selector:
+            boolean:
+        notify_tag:
+          name: Notification tag (optional)
+          description: >
+            Notifications with the same tag replace each other. Leave empty
+            to use an automatic tag based on the appliance name (so washing
+            machine and dryer don't replace each other). Use the same tag in
+            several automations to let them share one notification.
+          default: ""
+          selector:
+            text:
         notify_preset:
           name: Message preset
           description: Choose "Custom" to use the texts below.
@@ -134,7 +152,7 @@ blueprint:
           name: Extra notification data (optional)
           description: >
             Added as "data" to every notification, e.g. an Android channel or
-            an iOS interruption level.
+            an iOS interruption level. The tag is added automatically.
           default: {}
           selector:
             object:
@@ -350,6 +368,14 @@ variables:
   reminder_enabled: !input reminder_enabled
   reminder_count: !input reminder_count
   notify_devices: !input notify_devices
+  notify_replace: !input notify_replace
+  notify_tag_input: !input notify_tag
+  notify_extra_data: !input notify_extra_data
+  notify_tag: >
+    {{ (notify_tag_input | string | trim) or ('appliance_' ~ (appliance_name | slugify)) }}
+  # Extra data plus the tag (iOS and Android both use "tag" to replace)
+  notify_data: >
+    {{ dict(notify_extra_data or {}, tag=notify_tag) if notify_replace else (notify_extra_data or {}) }}
   notify_preset: !input notify_preset
   notify_on_start: !input notify_on_start
   notify_on_done: !input notify_on_done
@@ -466,7 +492,7 @@ actions:
                       data:
                         title: "{{ notify_title }}"
                         message: "{{ notify_message }}"
-                        data: !input notify_extra_data
+                        data: "{{ notify_data }}"
 
       # Done: only if running and minimum run time reached
       - conditions:
@@ -497,7 +523,7 @@ actions:
                       data:
                         title: "{{ notify_title }}"
                         message: "{{ notify_message }}"
-                        data: !input notify_extra_data
+                        data: "{{ notify_data }}"
 
       # Off: only if running or done
       - conditions:
@@ -544,5 +570,5 @@ actions:
                               title: "{{ notify_title }}"
                               message: >-
                                 {{ notify_message }}{{ (' (' ~ reminder_no ~ '/' ~ reminder_count ~ ')') if notify_preset != 'custom' else '' }}
-                              data: !input notify_extra_data
+                              data: "{{ notify_data }}"
                 - delay: !input reminder_interval
