@@ -1,0 +1,418 @@
+blueprint:
+  name: DoorBird - Two-button ring snapshot to phone
+  description: >
+    # DoorBird - Two-button ring snapshot to phone
+    
+    **Version 0.3**
+    
+    
+    Fires when either ring button of a DoorBird intercom is pressed, saves a
+    camera snapshot, and sends it to one or more phones via the Home Assistant
+    Companion app. Every button has its own notification settings (target
+    phones, title, message, tap action, urgency, Android channel and an
+    optional "Open door" action button).
+
+
+    Features: per-button cooldown, fallback camera if the main camera is
+    unavailable, and the notification is still delivered if the snapshot
+    fails.
+
+
+    Requires the core DoorBird integration (event entities, HA 2024.x or newer).
+    Snapshots are written to /config/www/doorbird/ and served via /local/doorbird/.
+    Create the /config/www folder once (and restart HA) if it does not exist yet.
+    Every ring creates a new, timestamped JPEG there; delete old ones from time
+    to time.
+  domain: automation
+    author: Claude - 06-12-2026
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    camera:
+      name: Camera (shared)
+      icon: mdi:camera
+      collapsed: false
+      input:
+        camera_entity:
+          name: DoorBird camera
+          description: Camera entity used for the snapshot (usually the "live" camera).
+          selector:
+            entity:
+              domain: camera
+              integration: doorbird
+        fallback_camera:
+          name: Fallback camera (optional)
+          description: >
+            Used for the snapshot when the main camera is unavailable, e.g. the
+            DoorBird "last ring" camera. Leave empty for no fallback.
+          default: ""
+          selector:
+            entity:
+              domain: camera
+        snapshot_delay:
+          name: Delay before snapshot
+          description: >
+            Short wait after the ring so the visitor is in frame and the
+            stream is ready.
+          default:
+            hours: 0
+            minutes: 0
+            seconds: 1
+            milliseconds: 0
+          selector:
+            duration:
+
+    behavior:
+      name: Behavior (shared)
+      icon: mdi:tune
+      collapsed: true
+      input:
+        cooldown:
+          name: Cooldown per button
+          description: >
+            Ignore a press if the same button was pressed less than this many
+            seconds before. Each button is tracked separately. 0 disables it.
+          default: 10
+          selector:
+            number:
+              min: 0
+              max: 300
+              unit_of_measurement: s
+              mode: slider
+        open_action_title:
+          name: Open door button text
+          description: Label of the action button (only shown if a door relay is set for the button).
+          default: Open door
+          selector:
+            text:
+        open_requires_unlock:
+          name: Require phone unlock to open door
+          description: iOS only. Android shows the action as usual.
+          default: true
+          selector:
+            boolean:
+
+    button_1:
+      name: Button 1
+      icon: mdi:numeric-1-circle
+      collapsed: false
+      input:
+        button_1_event:
+          name: Doorbell event entity
+          description: The DoorBird event entity for the first ring button.
+          selector:
+            entity:
+              domain: event
+              integration: doorbird
+        button_1_notify_services:
+          name: Notify services (one or more phones)
+          description: >
+            One entry per phone, e.g. notify.mobile_app_pixel_8. A notify
+            group (e.g. notify.family) also works. Find the names under
+            Developer tools -> Actions.
+          default: []
+          selector:
+            text:
+              multiple: true
+        button_1_title:
+          name: Notification title
+          default: "🔔 Front door"
+          selector:
+            text:
+        button_1_message:
+          name: Notification message
+          default: Someone rang the bell at the front door.
+          selector:
+            text:
+        button_1_tap_url:
+          name: Tap action URL
+          description: Dashboard path opened when you tap the notification.
+          default: /lovelace/0
+          selector:
+            text:
+        button_1_urgent:
+          name: Urgent
+          description: >
+            On: high priority on Android, time-sensitive on iOS (breaks through
+            Focus / Do Not Disturb). Off: normal notification.
+          default: true
+          selector:
+            boolean:
+        button_1_channel:
+          name: Android notification channel
+          description: >
+            Channel name on Android. Set a different sound or behaviour per
+            channel in the phone's notification settings.
+          default: DoorBird Button 1
+          selector:
+            text:
+        button_1_tag:
+          name: Notification tag
+          description: >
+            A new ring with the same tag replaces the previous notification on
+            the phone instead of piling up. Use different tags for different
+            buttons (and for other automations using this blueprint).
+          default: doorbird_button_1
+          selector:
+            text:
+        button_1_open_entities:
+          name: Door relay for "Open door" (optional)
+          description: >
+            DoorBird relay button entity(ies) pressed by the notification's
+            "Open door" action. Leave empty for no action button.
+          default: []
+          selector:
+            entity:
+              domain: button
+              integration: doorbird
+              multiple: true
+
+    button_2:
+      name: Button 2
+      icon: mdi:numeric-2-circle
+      collapsed: false
+      input:
+        button_2_event:
+          name: Doorbell event entity
+          description: The DoorBird event entity for the second ring button.
+          selector:
+            entity:
+              domain: event
+              integration: doorbird
+        button_2_notify_services:
+          name: Notify services (one or more phones)
+          description: >
+            One entry per phone, e.g. notify.mobile_app_pixel_8. A notify
+            group (e.g. notify.family) also works. Find the names under
+            Developer tools -> Actions.
+          default: []
+          selector:
+            text:
+              multiple: true
+        button_2_title:
+          name: Notification title
+          default: "🔔 Apartment 2"
+          selector:
+            text:
+        button_2_message:
+          name: Notification message
+          default: Someone rang the bell at apartment 2.
+          selector:
+            text:
+        button_2_tap_url:
+          name: Tap action URL
+          description: Dashboard path opened when you tap the notification.
+          default: /lovelace/0
+          selector:
+            text:
+        button_2_urgent:
+          name: Urgent
+          description: >
+            On: high priority on Android, time-sensitive on iOS (breaks through
+            Focus / Do Not Disturb). Off: normal notification.
+          default: true
+          selector:
+            boolean:
+        button_2_channel:
+          name: Android notification channel
+          description: >
+            Channel name on Android. Set a different sound or behaviour per
+            channel in the phone's notification settings.
+          default: DoorBird Button 2
+          selector:
+            text:
+        button_2_tag:
+          name: Notification tag
+          description: >
+            A new ring with the same tag replaces the previous notification on
+            the phone instead of piling up. Use different tags for different
+            buttons (and for other automations using this blueprint).
+          default: doorbird_button_2
+          selector:
+            text:
+        button_2_open_entities:
+          name: Door relay for "Open door" (optional)
+          description: >
+            DoorBird relay button entity(ies) pressed by the notification's
+            "Open door" action. Leave empty for no action button.
+          default: []
+          selector:
+            entity:
+              domain: button
+              integration: doorbird
+              multiple: true
+
+mode: queued
+max: 5
+
+triggers:
+  - trigger: state
+    entity_id: !input button_1_event
+    id: button_1
+    not_from: unavailable
+    not_to:
+      - unavailable
+      - unknown
+  - trigger: state
+    entity_id: !input button_2_event
+    id: button_2
+    not_from: unavailable
+    not_to:
+      - unavailable
+      - unknown
+  - trigger: event
+    event_type: mobile_app_notification_action
+    id: notification_action
+
+variables:
+  camera_entity: !input camera_entity
+  fallback_camera: !input fallback_camera
+  cooldown: !input cooldown
+  open_title: !input open_action_title
+  open_auth: !input open_requires_unlock
+  # Unique per automation, so several instances never open each other's door
+  action_id_base: "DOORBIRD_OPEN_{{ this.entity_id.split('.')[1] }}"
+  b1_services: !input button_1_notify_services
+  b1_title: !input button_1_title
+  b1_message: !input button_1_message
+  b1_url: !input button_1_tap_url
+  b1_urgent: !input button_1_urgent
+  b1_channel: !input button_1_channel
+  b1_tag: !input button_1_tag
+  b1_open: !input button_1_open_entities
+  b2_services: !input button_2_notify_services
+  b2_title: !input button_2_title
+  b2_message: !input button_2_message
+  b2_url: !input button_2_tap_url
+  b2_urgent: !input button_2_urgent
+  b2_channel: !input button_2_channel
+  b2_tag: !input button_2_tag
+  b2_open: !input button_2_open_entities
+
+conditions:
+  - alias: Ignore other apps' actions, and presses inside the cooldown
+    condition: template
+    value_template: >-
+      {% if trigger.id == 'notification_action' %}
+        {{ trigger.event.data.action in [action_id_base ~ '_1', action_id_base ~ '_2'] }}
+      {% elif cooldown <= 0 %}
+        true
+      {% else %}
+        {% set prev = trigger.from_state.state if trigger.from_state else 'unknown' %}
+        {{ (as_timestamp(trigger.to_state.state, 0) - as_timestamp(prev, 0)) > cooldown }}
+      {% endif %}
+
+actions:
+  - choose:
+      # ---------------------------------------------------------------
+      # "Open door" tapped on a notification
+      # ---------------------------------------------------------------
+      - alias: Open door action pressed
+        conditions:
+          - condition: trigger
+            id: notification_action
+        sequence:
+          - variables:
+              pressed: "{{ trigger.event.data.action }}"
+              is_b1: "{{ pressed.endswith('_1') }}"
+              n: "{{ '1' if is_b1 else '2' }}"
+              door_entities: "{{ b1_open if is_b1 else b2_open }}"
+              services: "{{ b1_services if is_b1 else b2_services }}"
+              channel: "{{ b1_channel if is_b1 else b2_channel }}"
+              tag: "{{ b1_tag if is_b1 else b2_tag }}"
+          - if: "{{ door_entities | count > 0 }}"
+            then:
+              - alias: Press door relay
+                action: button.press
+                target:
+                  entity_id: "{{ door_entities }}"
+              - alias: Replace the ring notification with a confirmation
+                repeat:
+                  for_each: "{{ services }}"
+                  sequence:
+                    - continue_on_error: true
+                      action: "{{ repeat.item if '.' in repeat.item else 'notify.' ~ repeat.item }}"
+                      data:
+                        title: "🔓 Door opened"
+                        message: "The door was opened from the notification."
+                        data: "{{ {'tag': tag, 'group': 'doorbird', 'channel': channel} }}"
+
+    # -----------------------------------------------------------------
+    # Doorbell ring (button 1 or 2)
+    # -----------------------------------------------------------------
+    default:
+      - variables:
+          n: "{{ '1' if trigger.id == 'button_1' else '2' }}"
+          is_b1: "{{ trigger.id == 'button_1' }}"
+          services: "{{ b1_services if is_b1 else b2_services }}"
+          title: "{{ b1_title if is_b1 else b2_title }}"
+          message: "{{ b1_message if is_b1 else b2_message }}"
+          tap_url: "{{ b1_url if is_b1 else b2_url }}"
+          urgent: "{{ b1_urgent if is_b1 else b2_urgent }}"
+          channel: "{{ b1_channel if is_b1 else b2_channel }}"
+          tag: "{{ b1_tag if is_b1 else b2_tag }}"
+          door_entities: "{{ b1_open if is_b1 else b2_open }}"
+          # Main camera, else fallback camera, else none
+          snap_camera: >-
+            {% if camera_entity and states(camera_entity) not in ['unavailable', 'unknown'] %}
+              {{ camera_entity }}
+            {% elif fallback_camera and states(fallback_camera) not in ['unavailable', 'unknown'] %}
+              {{ fallback_camera }}
+            {% else %}
+              none
+            {% endif %}
+          # New file name per ring: a failed snapshot can never show an old picture
+          file_name: "doorbird_{{ trigger.id }}_{{ now().strftime('%Y%m%d_%H%M%S') }}.jpg"
+          image_url: >-
+            {{ '/local/doorbird/' ~ file_name if (snap_camera | trim) != 'none' else '' }}
+
+      - alias: Snapshot (skipped if no camera is available)
+        if: "{{ (snap_camera | trim) != 'none' }}"
+        then:
+          - alias: Wait for the visitor to be in frame
+            delay: !input snapshot_delay
+          - alias: Take snapshot (a failure must not block the notification)
+            continue_on_error: true
+            action: camera.snapshot
+            target:
+              entity_id: "{{ snap_camera | trim }}"
+            data:
+              filename: "/config/www/doorbird/{{ file_name }}"
+
+      - variables:
+          notif_data: >-
+            {% set d = {
+              'tag': tag,
+              'group': 'doorbird',
+              'url': tap_url,
+              'clickAction': tap_url,
+              'channel': channel,
+              'importance': 'high' if urgent else 'default',
+              'priority': 'high' if urgent else 'normal',
+              'ttl': 0,
+              'push': {'interruption-level': 'time-sensitive' if urgent else 'active'}
+            } %}
+            {%- if image_url | trim != '' -%}
+              {%- set d = dict(d, image=(image_url | trim)) -%}
+            {%- endif -%}
+            {%- if door_entities | count > 0 -%}
+              {%- set d = dict(d, actions=[{
+                'action': action_id_base ~ '_' ~ n,
+                'title': open_title,
+                'authenticationRequired': open_auth
+              }]) -%}
+            {%- endif -%}
+            {{ d }}
+          notif_message: >-
+            {{ message if (snap_camera | trim) != 'none' else message ~ ' (no snapshot available)' }}
+
+      - alias: Notify every configured phone
+        repeat:
+          for_each: "{{ services }}"
+          sequence:
+            - continue_on_error: true
+              action: "{{ repeat.item if '.' in repeat.item else 'notify.' ~ repeat.item }}"
+              data:
+                title: "{{ title }}"
+                message: "{{ notif_message }}"
+                data: "{{ notif_data }}"
