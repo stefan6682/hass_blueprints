@@ -3,7 +3,7 @@ blueprint:
   description: >
     # Window open and Heating Protection
   
-    **Version: 0.12.4**
+    **Version: 0.12.5**
     
     
     Turns off thermostat(s) when a window is opened or tilted and restores their
@@ -13,7 +13,7 @@ blueprint:
     buttons (turn heating back on / snooze). Notifications are dismissed when
     the window closes.
   domain: automation
-  author: Stefan Altenbuchner + ChatGPT & Claude - 01-12-2026
+  author: Stefan Altenbuchner + ChatGPT & Claude - 06-12-2026
   homeassistant:
     min_version: 2024.10.0
   input:
@@ -431,6 +431,16 @@ actions:
             entity_id: !input tilt_sensor
             state: "off"
         sequence:
+          # Will a "heating restored" confirmation be sent? If so, it replaces
+          # the warning on the phone (same tag), so the warning is not cleared.
+          - variables:
+              confirm_sent: >
+                {{ notify_restored
+                   and scene_entity in states.scene | map(attribute='entity_id') | list
+                   and not (skip_restore_if_on
+                            and (expand(climate_entities)
+                                 | rejectattr('state', 'in', ['off', 'unavailable', 'unknown'])
+                                 | list | count) > 0) }}
           - if:
               - condition: template
                 value_template: >
@@ -460,19 +470,23 @@ actions:
                                 title: "{{ restored_title }}"
                                 message: "{{ restored_message }}"
                                 data:
-                                  tag: "{{ notify_tag }}_restored"
+                                  tag: "{{ notify_tag }}"
               - action: scene.delete
                 target:
                   entity_id: "{{ scene_entity }}"
-          - alias: Dismiss warnings on all devices
-            repeat:
-              for_each: !input notify_devices
-              sequence:
-                - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
-                  data:
-                    message: clear_notification
-                    data:
-                      tag: "{{ notify_tag }}"
+          - if:
+              - condition: template
+                value_template: "{{ not confirm_sent }}"
+            then:
+              - alias: Dismiss warnings on all devices
+                repeat:
+                  for_each: !input notify_devices
+                  sequence:
+                    - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                      data:
+                        message: clear_notification
+                        data:
+                          tag: "{{ notify_tag }}"
 
       # Watchdog: heating was switched on while the window is open -> off again
       - conditions:
