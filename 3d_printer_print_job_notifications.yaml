@@ -3,7 +3,7 @@ blueprint:
   description: >
     # 3D Printer Print Job Notifications
     
-    **Version 0.2**
+    **Version 0.3**
     
     
     Sends a mobile notification when a print job starts (with a camera snapshot),
@@ -56,6 +56,18 @@ blueprint:
       selector:
         text:
           multiple: true
+    snapshot_delay:
+      name: Snapshot delay
+      description: >
+        How long to wait after the job starts before taking the snapshot.
+        The preview camera often still shows the previous job for a few
+        seconds. Increase this if you still get an old image.
+      default:
+        hours: 0
+        minutes: 0
+        seconds: 20
+      selector:
+        duration:
     snapshot_file:
       name: Snapshot file path
       description: Filesystem path where the snapshot is saved.
@@ -127,6 +139,9 @@ variables:
   start_title: !input start_title
   finished_title: !input finished_title
   problem_title: !input problem_title
+  # Unique URL per run so the companion app never shows a cached image
+  # from a previous job (the file path itself stays the same).
+  image_url: "{{ snapshot_url }}?t={{ now().timestamp() | int }}"
   # Duration = time the status sensor spent in its previous state
   # (the "printing" state) before this trigger fired.
   duration_text: >-
@@ -167,6 +182,16 @@ actions:
           - condition: trigger
             id: started
         sequence:
+          # Wait until the filename sensor has a real value, then give the
+          # preview camera time to switch to the new job's thumbnail.
+          - wait_template: >-
+              {{ states(filename_entity) not in ['unknown', 'unavailable', 'none', ''] }}
+            timeout: "00:01:00"
+            continue_on_timeout: true
+          - delay: !input snapshot_delay
+          # Re-read the filename now that the sensor has updated.
+          - variables:
+              filename: "{{ states(filename_entity) }}"
           - action: camera.snapshot
             metadata: {}
             target:
@@ -182,7 +207,7 @@ actions:
                     title: "{{ start_title }}"
                     message: "{{ filename }}"
                     data:
-                      image: "{{ snapshot_url }}"
+                      image: "{{ image_url }}"
                       tag: "{{ notification_tag }}"
                       group: "{{ notification_group }}"
                       push:
@@ -202,7 +227,7 @@ actions:
                       {{ filename }}{% if duration_text | trim != '' %}
                       (took {{ duration_text | trim }}){% endif %}
                     data:
-                      image: "{{ snapshot_url }}"
+                      image: "{{ image_url }}"
                       tag: "{{ notification_tag }}"
                       group: "{{ notification_group }}"
                       push:
@@ -223,7 +248,7 @@ actions:
                       duration_text | trim != '' %} after
                       {{ duration_text | trim }}{% endif %}
                     data:
-                      image: "{{ snapshot_url }}"
+                      image: "{{ image_url }}"
                       tag: "{{ notification_tag }}"
                       group: "{{ notification_group }}"
                       push:
