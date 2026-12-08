@@ -1,9 +1,9 @@
 blueprint:
-  name: Window Heating Protection
+  name: Window open and Heating Protection
   description: >
     # Window open and Heating Protection
   
-    **Version: 0.12.5**
+    **Version: 0.12.6**
     
     
     Turns off thermostat(s) when a window is opened or tilted and restores their
@@ -13,7 +13,7 @@ blueprint:
     buttons (turn heating back on / snooze). Notifications are dismissed when
     the window closes.
   domain: automation
-  author: Stefan Altenbuchner + ChatGPT & Claude - 06-12-2026
+  author: Stefan Altenbuchner + ChatGPT & Claude - 08-12-2026
   homeassistant:
     min_version: 2024.10.0
   input:
@@ -71,6 +71,29 @@ blueprint:
           default: false
           selector:
             boolean:
+        restore_to_schedule:
+          name: Restore the scheduled eco/comfort preset
+          description: >
+            Instead of restoring the previous temperature, set the preset
+            (eco or comfort) that the thermostat's time schedule currently
+            calls for. Useful if the schedule switched while the window was
+            open. Needs the "Current scheduled preset" sensor below.
+            Thermostats without a matching sensor are restored from the
+            snapshot as usual.
+          default: false
+          selector:
+            boolean:
+        scheduled_preset_sensors:
+          name: Current scheduled preset sensor(s)
+          description: >
+            FRITZ!SmartHome "Current scheduled preset" sensor of each
+            thermostat (state "eco" or "comfort"). Each sensor is matched to
+            its thermostat by device, so pick one per thermostat.
+          default: []
+          selector:
+            entity:
+              domain: sensor
+              multiple: true
         watchdog_enabled:
           name: Watchdog
           description: >
@@ -305,6 +328,8 @@ variables:
   scene_id: !input scene_id
   climate_entities: !input climate_entities
   skip_restore_if_on: !input skip_restore_if_on
+  restore_to_schedule: !input restore_to_schedule
+  scheduled_preset_sensors: !input scheduled_preset_sensors
   watchdog_enabled: !input watchdog_enabled
   scene_entity: "scene.{{ scene_id }}"
   cold_threshold: !input cold_threshold
@@ -454,9 +479,39 @@ actions:
                                    | rejectattr('state', 'in', ['off', 'unavailable', 'unknown'])
                                    | list | count) > 0) }}
                 then:
-                  - action: scene.turn_on
-                    target:
-                      entity_id: "{{ scene_entity }}"
+                  - variables:
+                      scene_entities: "{{ state_attr(scene_entity, 'entity_id') or [] }}"
+                      schedule_items: >-
+                        {%- set ns = namespace(items=[]) -%}
+                        {%- if restore_to_schedule -%}
+                        {%- for e in scene_entities -%}
+                        {%- for s in scheduled_preset_sensors -%}
+                        {%- if device_id(s) == device_id(e) and (states(s) | lower) in ['eco', 'comfort'] -%}
+                        {%- set ns.items = ns.items + [{'entity_id': e, 'preset': states(s) | lower}] -%}
+                        {%- endif -%}
+                        {%- endfor -%}
+                        {%- endfor -%}
+                        {%- endif -%}
+                        {{ ns.items }}
+                  # Snapshot restore, unless every thermostat can use its schedule
+                  - if:
+                      - condition: template
+                        value_template: >
+                          {{ not restore_to_schedule
+                             or (schedule_items | count) < (scene_entities | count) }}
+                    then:
+                      - action: scene.turn_on
+                        target:
+                          entity_id: "{{ scene_entity }}"
+                  - alias: Set the scheduled preset (eco or comfort)
+                    repeat:
+                      for_each: "{{ schedule_items }}"
+                      sequence:
+                        - action: climate.set_preset_mode
+                          target:
+                            entity_id: "{{ repeat.item.entity_id }}"
+                          data:
+                            preset_mode: "{{ repeat.item.preset }}"
                   - if:
                       - condition: template
                         value_template: "{{ notify_restored }}"
@@ -623,9 +678,39 @@ actions:
                                              | rejectattr('state', 'in', ['off', 'unavailable', 'unknown'])
                                              | list | count) > 0) }}
                           then:
-                            - action: scene.turn_on
-                              target:
-                                entity_id: "{{ scene_entity }}"
+                            - variables:
+                                scene_entities: "{{ state_attr(scene_entity, 'entity_id') or [] }}"
+                                schedule_items: >-
+                                  {%- set ns = namespace(items=[]) -%}
+                                  {%- if restore_to_schedule -%}
+                                  {%- for e in scene_entities -%}
+                                  {%- for s in scheduled_preset_sensors -%}
+                                  {%- if device_id(s) == device_id(e) and (states(s) | lower) in ['eco', 'comfort'] -%}
+                                  {%- set ns.items = ns.items + [{'entity_id': e, 'preset': states(s) | lower}] -%}
+                                  {%- endif -%}
+                                  {%- endfor -%}
+                                  {%- endfor -%}
+                                  {%- endif -%}
+                                  {{ ns.items }}
+                            # Snapshot restore, unless every thermostat can use its schedule
+                            - if:
+                                - condition: template
+                                  value_template: >
+                                    {{ not restore_to_schedule
+                                       or (schedule_items | count) < (scene_entities | count) }}
+                              then:
+                                - action: scene.turn_on
+                                  target:
+                                    entity_id: "{{ scene_entity }}"
+                            - alias: Set the scheduled preset (eco or comfort)
+                              repeat:
+                                for_each: "{{ schedule_items }}"
+                                sequence:
+                                  - action: climate.set_preset_mode
+                                    target:
+                                      entity_id: "{{ repeat.item.entity_id }}"
+                                    data:
+                                      preset_mode: "{{ repeat.item.preset }}"
                         - action: scene.delete
                           target:
                             entity_id: "{{ scene_entity }}"
