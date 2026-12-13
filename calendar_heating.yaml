@@ -1,0 +1,651 @@
+blueprint:
+  name: Calendar-based heating
+  description: >
+    # Calendar-based heating
+    
+    **Version 0.5.1**
+    
+    
+    Turns on heating when a calendar event starts, with an optional time
+    offset (e.g. 30 minutes before). Heating is only turned on if all
+    selected windows are closed and (optionally) someone is home. Can turn
+    the heating off again after the event, and send notifications - with
+    action buttons for the Home Assistant Companion app.
+  domain: automation
+  input:
+    calendar_section:
+      name: Calendar
+      icon: mdi:calendar
+      input:
+        calendar:
+          name: Calendar
+          description: Calendar whose events should trigger the heating.
+          selector:
+            entity:
+              filter:
+                - domain: calendar
+        offset:
+          name: Time offset
+          description: >
+            When to turn on the heating relative to the event start.
+            Choose "Before" to preheat, e.g. 30 minutes before the event.
+          default:
+            hours: 0
+            minutes: 0
+            seconds: 0
+          selector:
+            duration:
+              mode: offset
+        keyword:
+          name: Event keywords (optional)
+          description: >
+            Only react to events containing one of these words
+            (comma-separated, not case-sensitive, e.g. "Office, Heizung").
+            Leave empty to react to every event.
+          default: ""
+          selector:
+            text:
+        keyword_scope:
+          name: Search keywords in
+          default: title
+          selector:
+            select:
+              options:
+                - label: Title only
+                  value: title
+                - label: Title, description and location
+                  value: all
+        skip_all_day:
+          name: Ignore all-day events
+          default: true
+          selector:
+            boolean:
+
+    heating_section:
+      name: Heating
+      icon: mdi:radiator
+      input:
+        climate_entities:
+          name: Thermostats
+          description: Climate entities to turn on.
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: climate
+        hvac_mode:
+          name: HVAC mode
+          default: heat
+          selector:
+            select:
+              options:
+                - label: Heat
+                  value: heat
+                - label: Auto
+                  value: auto
+                - label: Heat/Cool
+                  value: heat_cool
+        target_temperature:
+          name: Target temperature (optional)
+          description: Set to 0 to keep the thermostat's current setpoint.
+          default: 21
+          selector:
+            number:
+              min: 0
+              max: 30
+              step: 0.5
+              unit_of_measurement: °C
+              mode: slider
+
+    window_section:
+      name: Windows
+      icon: mdi:window-closed-variant
+      input:
+        window_sensors:
+          name: Window sensors
+          description: >
+            Heating is only turned on if ALL of these are closed.
+            Leave empty to skip the check.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: binary_sensor
+                  device_class:
+                    - window
+                    - door
+                    - opening
+
+    presence_section:
+      name: Presence (optional)
+      icon: mdi:home-account
+      collapsed: true
+      input:
+        presence_entities:
+          name: Only if someone is home
+          description: >
+            Heating is only turned on if at least ONE of these is home.
+            Persons / device trackers count when "home", binary sensors and
+            input booleans when "on", zones when at least 1 person is in them.
+            Leave empty to skip the check.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain:
+                    - person
+                    - device_tracker
+                    - zone
+                    - binary_sensor
+                    - input_boolean
+
+    end_section:
+      name: Turn off at event end (optional)
+      icon: mdi:radiator-off
+      collapsed: true
+      input:
+        turn_off_at_end:
+          name: Turn heating off when the event ends
+          default: false
+          selector:
+            boolean:
+        end_delay:
+          name: Delay after event end
+          description: How long after the event ends to turn the heating off.
+          default:
+            hours: 0
+            minutes: 0
+            seconds: 0
+          selector:
+            duration:
+        end_action:
+          name: At the end
+          default: "off"
+          selector:
+            select:
+              options:
+                - label: Turn thermostats off
+                  value: "off"
+                - label: Set a lower temperature
+                  value: temperature
+        end_temperature:
+          name: Lower temperature
+          description: Only used if "Set a lower temperature" is selected.
+          default: 17
+          selector:
+            number:
+              min: 5
+              max: 30
+              step: 0.5
+              unit_of_measurement: °C
+              mode: slider
+        keep_on_if_other_event:
+          name: Keep heating if another matching event is still running
+          default: true
+          selector:
+            boolean:
+
+    notification_section:
+      name: Notifications (optional)
+      icon: mdi:bell
+      collapsed: true
+      input:
+        notify_devices:
+          name: Notify devices - info
+          description: >
+            Phones / tablets (Home Assistant Companion app) that get info
+            messages (heating on / off). Leave empty to disable notifications.
+          default: []
+          selector:
+            device:
+              multiple: true
+              filter:
+                - integration: mobile_app
+        warning_devices:
+          name: Notify devices - warnings
+          description: >
+            Devices that get warnings (heating NOT turned on because a window
+            is open or nobody is home). Leave empty to use the info devices.
+          default: []
+          selector:
+            device:
+              multiple: true
+              filter:
+                - integration: mobile_app
+        notify_on_start:
+          name: Notify when heating is turned on
+          default: true
+          selector:
+            boolean:
+        notify_on_blocked:
+          name: Send warning when heating is blocked
+          default: true
+          selector:
+            boolean:
+        notify_on_end:
+          name: Notify when heating is turned off / lowered
+          default: true
+          selector:
+            boolean:
+        actionable:
+          name: Action buttons in notifications
+          description: >
+            Adds buttons ("Turn off / skip event", "Heat anyway",
+            "Keep heating") to the notifications.
+          default: false
+          selector:
+            boolean:
+        end_button_timeout:
+          name: "\"Keep heating\" button valid for"
+          description: How long the button on the turn-off notification works.
+          default:
+            hours: 1
+            minutes: 0
+            seconds: 0
+          selector:
+            duration:
+
+mode: parallel
+max: 20
+
+triggers:
+  - trigger: calendar
+    id: start
+    event: start
+    entity_id: !input calendar
+    offset: !input offset
+  - trigger: calendar
+    id: end
+    event: end
+    entity_id: !input calendar
+    offset: !input end_delay
+
+variables:
+  calendar_entity: !input calendar
+  offset: !input offset
+  keyword: !input keyword
+  keyword_scope: !input keyword_scope
+  skip_all_day: !input skip_all_day
+  climate_entities: !input climate_entities
+  hvac_mode: !input hvac_mode
+  target_temperature: !input target_temperature
+  window_sensors: !input window_sensors
+  presence_entities: !input presence_entities
+  turn_off_at_end: !input turn_off_at_end
+  end_delay: !input end_delay
+  end_action: !input end_action
+  end_temperature: !input end_temperature
+  keep_on_if_other_event: !input keep_on_if_other_event
+  notify_devices: !input notify_devices
+  warning_devices: !input warning_devices
+  notify_on_start: !input notify_on_start
+  notify_on_blocked: !input notify_on_blocked
+  notify_on_end: !input notify_on_end
+  actionable: !input actionable
+  end_button_timeout: !input end_button_timeout
+
+  cal_event: "{{ trigger.calendar_event }}"
+  keyword_match: >
+    {% set e = trigger.calendar_event %}
+    {% set words = ((keyword or '') | string | lower).split(',') | map('trim') | reject('eq', '') | list %}
+    {% if keyword_scope == 'all' %}
+      {% set text = ((e.summary or '') ~ ' ' ~ (e.description or '') ~ ' ' ~ (e.location or '')) | lower %}
+    {% else %}
+      {% set text = (e.summary or '') | string | lower %}
+    {% endif %}
+    {{ words | count == 0 or words | select('in', text) | list | count > 0 }}
+
+  # --- notification targets ---
+  # device -> notify.mobile_app_<device name>
+  info_targets: >
+    {% set ns = namespace(t=[]) %}
+    {% for d in (notify_devices or []) if device_attr(d, 'name') %}
+      {% set ns.t = ns.t + ['notify.mobile_app_' ~ (device_attr(d, 'name') | slugify)] %}
+    {% endfor %}
+    {{ ns.t }}
+  warning_targets: >
+    {% set ns = namespace(t=[]) %}
+    {% for d in (warning_devices or []) if device_attr(d, 'name') %}
+      {% set ns.t = ns.t + ['notify.mobile_app_' ~ (device_attr(d, 'name') | slugify)] %}
+    {% endfor %}
+    {{ ns.t if ns.t | count > 0 else info_targets }}
+
+  # --- unique IDs for the action buttons of this run ---
+  run_id: "{{ now().timestamp() | int }}{{ range(1000, 9999) | random }}"
+  btn_off: "CALHEAT_OFF_{{ run_id }}"
+  btn_heat: "CALHEAT_HEAT_{{ run_id }}"
+  btn_keep: "CALHEAT_KEEP_{{ run_id }}"
+  seconds_until_end: >
+    {% set s = (as_timestamp(trigger.calendar_event.end, 0) - now().timestamp()) | int %}
+    {{ [[s, 60] | max, 86400] | min if s > 0 else 3600 }}
+
+  # --- state checks ---
+  open_windows: >
+    {{ window_sensors | select('is_state', 'on') | map('state_attr', 'friendly_name') | list }}
+  someone_home: >
+    {% if presence_entities | count == 0 %}true
+    {% else %}
+      {% set ns = namespace(home=false) %}
+      {% for e in presence_entities %}
+        {% if e.startswith('zone.') %}
+          {% if states(e) | int(0) > 0 %}{% set ns.home = true %}{% endif %}
+        {% elif states(e) in ['home', 'on'] %}{% set ns.home = true %}{% endif %}
+      {% endfor %}
+      {{ ns.home }}
+    {% endif %}
+  block_reasons: >
+    {% set r = [] %}
+    {% if open_windows | count > 0 %}{% set r = r + ['🪟 Open: ' ~ open_windows | join(', ')] %}{% endif %}
+    {% if not someone_home | bool %}{% set r = r + ['🏠 Nobody is home'] %}{% endif %}
+    {{ r }}
+
+  # --- texts ---
+  thermostat_names: >
+    {{ climate_entities | map('state_attr', 'friendly_name') | join(', ') }}
+  heat_text: >
+    {{ hvac_mode }}{% if target_temperature | float(0) > 0 %}, {{ target_temperature }} °C{% endif %}
+  end_text: >
+    {{ end_temperature ~ ' °C' if end_action == 'temperature' else 'off' }}
+  timing_text: >
+    {% set o = offset if trigger.id == 'start' else end_delay %}
+    {% set m = ((o.days | default(0) | int) * 1440) + ((o.hours | default(0) | int) * 60) + (o.minutes | default(0) | int) %}
+    {% set ref = 'start' if trigger.id == 'start' else 'end' %}
+    {% if m < 0 %}{{ m | abs }} min before {{ ref }}
+    {% elif m > 0 %}{{ m }} min after {{ ref }}
+    {% else %}at event {{ ref }}{% endif %}
+  event_time: >
+    {% if cal_event.all_day %}all day ({{ cal_event.start }})
+    {% else %}{{ as_timestamp(cal_event.start) | timestamp_custom('%d.%m.%Y %H:%M') }}
+    – {{ as_timestamp(cal_event.end) | timestamp_custom('%H:%M') }}{% endif %}
+  match_info: >
+    📅 {{ cal_event.summary }}
+    🕒 {{ event_time }}
+    {%- if cal_event.location %}
+    📍 {{ cal_event.location }}{% endif %}
+    {%- if cal_event.description %}
+    📝 {{ cal_event.description | truncate(150) }}{% endif %}
+    🗓️ {{ state_attr(calendar_entity, 'friendly_name') or calendar_entity }} ({{ timing_text | trim }})
+
+conditions:
+  - alias: End trigger only if "turn off at end" is enabled
+    condition: template
+    value_template: "{{ trigger.id == 'start' or turn_off_at_end }}"
+  - alias: Event matches keyword
+    condition: template
+    value_template: "{{ keyword_match | bool }}"
+  - alias: Not an ignored all-day event
+    condition: template
+    value_template: "{{ not (skip_all_day and cal_event.all_day | default(false)) }}"
+
+actions:
+  - choose:
+      # =================== EVENT START ===================
+      - alias: Event start
+        conditions:
+          - condition: trigger
+            id: start
+        sequence:
+          - if:
+              - alias: Blocked (window open or nobody home)
+                condition: template
+                value_template: "{{ block_reasons | count > 0 }}"
+            then:
+              # ---- blocked: warn, offer "Heat anyway" ----
+              - if:
+                  - condition: template
+                    value_template: "{{ notify_on_blocked and warning_targets | count > 0 }}"
+                then:
+                  - repeat:
+                      for_each: "{{ warning_targets }}"
+                      sequence:
+                        - action: "{{ repeat.item }}"
+                          continue_on_error: true
+                          data:
+                            title: "⚠️ Heating NOT turned on"
+                            message: >
+                              {{ block_reasons | join('\n') }}
+
+                              {{ match_info }}
+                            data: >
+                              {{ {'tag': 'calheat_' ~ run_id,
+                                  'actions': [{'action': btn_heat, 'title': '🔥 Heat anyway'}]}
+                                 if actionable else {} }}
+                  - if:
+                      - condition: template
+                        value_template: "{{ actionable }}"
+                    then:
+                      - wait_for_trigger:
+                          - trigger: event
+                            event_type: mobile_app_notification_action
+                            event_data:
+                              action: "{{ btn_heat }}"
+                        timeout:
+                          seconds: "{{ seconds_until_end }}"
+                        continue_on_timeout: false
+                      - action: climate.set_hvac_mode
+                        target:
+                          entity_id: "{{ climate_entities }}"
+                        data:
+                          hvac_mode: "{{ hvac_mode }}"
+                      - if:
+                          - condition: template
+                            value_template: "{{ target_temperature | float(0) > 0 }}"
+                        then:
+                          - action: climate.set_temperature
+                            target:
+                              entity_id: "{{ climate_entities }}"
+                            data:
+                              temperature: "{{ target_temperature }}"
+                      - repeat:
+                          for_each: "{{ info_targets }}"
+                          sequence:
+                            - action: "{{ repeat.item }}"
+                              continue_on_error: true
+                              data:
+                                title: "🔥 Heating turned on (manually)"
+                                message: >
+                                  {{ thermostat_names }} → {{ heat_text }}
+
+                                  {{ match_info }}
+                                data:
+                                  tag: "calheat_{{ run_id }}"
+            else:
+              # ---- turn heating on ----
+              - action: climate.set_hvac_mode
+                target:
+                  entity_id: "{{ climate_entities }}"
+                data:
+                  hvac_mode: "{{ hvac_mode }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ target_temperature | float(0) > 0 }}"
+                then:
+                  - action: climate.set_temperature
+                    target:
+                      entity_id: "{{ climate_entities }}"
+                    data:
+                      temperature: "{{ target_temperature }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ notify_on_start }}"
+                then:
+                  - repeat:
+                      for_each: "{{ info_targets }}"
+                      sequence:
+                        - action: "{{ repeat.item }}"
+                          continue_on_error: true
+                          data:
+                            title: "🔥 Heating turned on"
+                            message: >
+                              {{ thermostat_names }} → {{ heat_text }}
+
+                              {{ match_info }}
+                            data: >
+                              {{ {'tag': 'calheat_' ~ run_id,
+                                  'actions': [{'action': btn_off, 'title': '🛑 Turn off / skip event'}]}
+                                 if actionable else {} }}
+              # ---- "Turn off / skip event" button ----
+              - if:
+                  - condition: template
+                    value_template: "{{ notify_on_start and actionable and info_targets | count > 0 }}"
+                then:
+                  - wait_for_trigger:
+                      - trigger: event
+                        event_type: mobile_app_notification_action
+                        event_data:
+                          action: "{{ btn_off }}"
+                    timeout:
+                      seconds: "{{ seconds_until_end }}"
+                    continue_on_timeout: false
+                  - if:
+                      - condition: template
+                        value_template: "{{ end_action == 'temperature' }}"
+                    then:
+                      - action: climate.set_temperature
+                        target:
+                          entity_id: "{{ climate_entities }}"
+                        data:
+                          temperature: "{{ end_temperature }}"
+                    else:
+                      - action: climate.set_hvac_mode
+                        target:
+                          entity_id: "{{ climate_entities }}"
+                        data:
+                          hvac_mode: "off"
+                  - repeat:
+                      for_each: "{{ info_targets }}"
+                      sequence:
+                        - action: "{{ repeat.item }}"
+                          continue_on_error: true
+                          data:
+                            title: "🛑 Heating turned off (manually)"
+                            message: >
+                              {{ thermostat_names }} → {{ end_text }}
+
+                              {{ match_info }}
+                            data:
+                              tag: "calheat_{{ run_id }}"
+
+      # =================== EVENT END (+ delay) ===================
+      - alias: Event end
+        conditions:
+          - condition: trigger
+            id: end
+        sequence:
+          - action: calendar.get_events
+            target:
+              entity_id: "{{ calendar_entity }}"
+            data:
+              start_date_time: "{{ now().isoformat() }}"
+              duration:
+                minutes: 1
+            response_variable: running
+          - variables:
+              other_events: >
+                {% set words = ((keyword or '') | string | lower).split(',') | map('trim') | reject('eq', '') | list %}
+                {% set ns = namespace(names=[]) %}
+                {% if keep_on_if_other_event %}
+                {% for ev in running[calendar_entity].events | default([]) %}
+                  {% set is_same = ev.summary == cal_event.summary and ev.start == cal_event.start %}
+                  {% set all_day = ev.end | string | length == 10 %}
+                  {% set still_running = all_day or as_timestamp(ev.end, 0) > now().timestamp() + 1 %}
+                  {% if keyword_scope == 'all' %}
+                    {% set text = ((ev.summary or '') ~ ' ' ~ (ev.description or '') ~ ' ' ~ (ev.location or '')) | lower %}
+                  {% else %}
+                    {% set text = (ev.summary or '') | string | lower %}
+                  {% endif %}
+                  {% set matches = words | count == 0 or words | select('in', text) | list | count > 0 %}
+                  {% if not is_same and still_running and matches and not (skip_all_day and all_day) %}
+                    {% set ns.names = ns.names + [ev.summary] %}
+                  {% endif %}
+                {% endfor %}
+                {% endif %}
+                {{ ns.names }}
+              already_done: >
+                {% if end_action == 'temperature' %}
+                  {{ climate_entities | map('state_attr', 'temperature') | map('float', 0)
+                     | reject('eq', end_temperature | float) | list | count == 0 }}
+                {% else %}
+                  {{ climate_entities | map('states') | reject('eq', 'off') | list | count == 0 }}
+                {% endif %}
+          - if:
+              - alias: No other matching event running and not already off
+                condition: template
+                value_template: "{{ other_events | count == 0 and not already_done | bool }}"
+            then:
+              - if:
+                  - condition: template
+                    value_template: "{{ end_action == 'temperature' }}"
+                then:
+                  - action: climate.set_temperature
+                    target:
+                      entity_id: "{{ climate_entities }}"
+                    data:
+                      temperature: "{{ end_temperature }}"
+                else:
+                  - action: climate.set_hvac_mode
+                    target:
+                      entity_id: "{{ climate_entities }}"
+                    data:
+                      hvac_mode: "off"
+              - if:
+                  - condition: template
+                    value_template: "{{ notify_on_end and info_targets | count > 0 }}"
+                then:
+                  - repeat:
+                      for_each: "{{ info_targets }}"
+                      sequence:
+                        - action: "{{ repeat.item }}"
+                          continue_on_error: true
+                          data:
+                            title: >
+                              {{ '❄️ Heating lowered' if end_action == 'temperature' else '⏹️ Heating turned off' }}
+                            message: >
+                              {{ thermostat_names }} → {{ end_text }}
+
+                              {{ match_info }}
+                            data: >
+                              {{ {'tag': 'calheat_' ~ run_id,
+                                  'actions': [{'action': btn_keep, 'title': '🔥 Keep heating'}]}
+                                 if actionable else {} }}
+                  # ---- "Keep heating" button ----
+                  - if:
+                      - condition: template
+                        value_template: "{{ actionable }}"
+                    then:
+                      - wait_for_trigger:
+                          - trigger: event
+                            event_type: mobile_app_notification_action
+                            event_data:
+                              action: "{{ btn_keep }}"
+                        timeout: !input end_button_timeout
+                        continue_on_timeout: false
+                      - action: climate.set_hvac_mode
+                        target:
+                          entity_id: "{{ climate_entities }}"
+                        data:
+                          hvac_mode: "{{ hvac_mode }}"
+                      - if:
+                          - condition: template
+                            value_template: "{{ target_temperature | float(0) > 0 }}"
+                        then:
+                          - action: climate.set_temperature
+                            target:
+                              entity_id: "{{ climate_entities }}"
+                            data:
+                              temperature: "{{ target_temperature }}"
+                      - repeat:
+                          for_each: "{{ info_targets }}"
+                          sequence:
+                            - action: "{{ repeat.item }}"
+                              continue_on_error: true
+                              data:
+                                title: "🔥 Heating kept on"
+                                message: >
+                                  {{ thermostat_names }} → {{ heat_text }}
+
+                                  {{ match_info }}
+                                data:
+                                  tag: "calheat_{{ run_id }}"
