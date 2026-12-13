@@ -23,6 +23,16 @@ Home Assistant blueprints
 
 
 <br>
+<b>calendar_heating.yaml</b>
+
+    Turns on heating when a calendar event starts, with an optional time
+    offset (e.g. 30 minutes before). Heating is only turned on if all
+    selected windows are closed and (optionally) someone is home. Can turn
+    the heating off again after the event, and send notifications - with
+    action buttons for the Home Assistant Companion app.
+
+
+<br>
 <b>doorbird_two_button_ring_snapshot_to_phone.yaml</b>
 
     Fires when either ring button of a DoorBird intercom is pressed, saves a
