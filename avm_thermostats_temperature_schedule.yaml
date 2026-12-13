@@ -1,0 +1,312 @@
+blueprint:
+  name: AVM thermostats – temperature schedule
+  description: >
+    # AVM thermostats – temperature schedule
+    
+    **Version 0.5**
+    
+    
+    Sets one or more AVM FRITZ!DECT thermostats (FRITZ!Box integration) to
+    different target temperatures at up to four times per day. Each time slot
+    has its own weekdays, e.g. 06:00 on workdays and 08:00 on weekends.
+
+    Enable only the time slots you need. Slot 1 is on by default
+    (06:00 → 21 °C); slots 2–4 are off.
+  domain: automation
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    general:
+      name: General
+      icon: mdi:thermostat
+      input:
+        thermostats:
+          name: Thermostats
+          description: AVM FRITZ!DECT thermostats to control.
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - integration: fritzbox
+                  domain: climate
+        turn_on_heating:
+          name: Switch to heating mode
+          description: >
+            If a thermostat is set to "off", switch it to "heat" before setting
+            the temperature. If disabled, thermostats that are off are skipped.
+          default: true
+          selector:
+            boolean: {}
+
+    slot_1:
+      name: Time slot 1
+      icon: mdi:numeric-1-circle
+      input:
+        slot_1_enabled:
+          name: Enabled
+          default: true
+          selector:
+            boolean: {}
+        slot_1_time:
+          name: Time
+          default: "06:00:00"
+          selector:
+            time: {}
+        slot_1_temperature:
+          name: Temperature
+          default: 21
+          selector:
+            number:
+              min: 8
+              max: 28
+              step: 0.5
+              unit_of_measurement: "°C"
+              mode: slider
+        slot_1_weekdays:
+          name: Weekdays
+          default: [mon, tue, wed, thu, fri, sat, sun]
+          selector:
+            select:
+              multiple: true
+              mode: list
+              options:
+                - label: Monday
+                  value: mon
+                - label: Tuesday
+                  value: tue
+                - label: Wednesday
+                  value: wed
+                - label: Thursday
+                  value: thu
+                - label: Friday
+                  value: fri
+                - label: Saturday
+                  value: sat
+                - label: Sunday
+                  value: sun
+
+    slot_2:
+      name: Time slot 2
+      icon: mdi:numeric-2-circle
+      collapsed: true
+      input:
+        slot_2_enabled:
+          name: Enabled
+          default: false
+          selector:
+            boolean: {}
+        slot_2_time:
+          name: Time
+          default: "22:00:00"
+          selector:
+            time: {}
+        slot_2_temperature:
+          name: Temperature
+          default: 17
+          selector:
+            number:
+              min: 8
+              max: 28
+              step: 0.5
+              unit_of_measurement: "°C"
+              mode: slider
+        slot_2_weekdays:
+          name: Weekdays
+          default: [mon, tue, wed, thu, fri, sat, sun]
+          selector:
+            select:
+              multiple: true
+              mode: list
+              options:
+                - label: Monday
+                  value: mon
+                - label: Tuesday
+                  value: tue
+                - label: Wednesday
+                  value: wed
+                - label: Thursday
+                  value: thu
+                - label: Friday
+                  value: fri
+                - label: Saturday
+                  value: sat
+                - label: Sunday
+                  value: sun
+
+    slot_3:
+      name: Time slot 3
+      icon: mdi:numeric-3-circle
+      collapsed: true
+      input:
+        slot_3_enabled:
+          name: Enabled
+          default: false
+          selector:
+            boolean: {}
+        slot_3_time:
+          name: Time
+          default: "12:00:00"
+          selector:
+            time: {}
+        slot_3_temperature:
+          name: Temperature
+          default: 20
+          selector:
+            number:
+              min: 8
+              max: 28
+              step: 0.5
+              unit_of_measurement: "°C"
+              mode: slider
+        slot_3_weekdays:
+          name: Weekdays
+          default: [mon, tue, wed, thu, fri, sat, sun]
+          selector:
+            select:
+              multiple: true
+              mode: list
+              options:
+                - label: Monday
+                  value: mon
+                - label: Tuesday
+                  value: tue
+                - label: Wednesday
+                  value: wed
+                - label: Thursday
+                  value: thu
+                - label: Friday
+                  value: fri
+                - label: Saturday
+                  value: sat
+                - label: Sunday
+                  value: sun
+
+    slot_4:
+      name: Time slot 4
+      icon: mdi:numeric-4-circle
+      collapsed: true
+      input:
+        slot_4_enabled:
+          name: Enabled
+          default: false
+          selector:
+            boolean: {}
+        slot_4_time:
+          name: Time
+          default: "15:00:00"
+          selector:
+            time: {}
+        slot_4_temperature:
+          name: Temperature
+          default: 20
+          selector:
+            number:
+              min: 8
+              max: 28
+              step: 0.5
+              unit_of_measurement: "°C"
+              mode: slider
+        slot_4_weekdays:
+          name: Weekdays
+          default: [mon, tue, wed, thu, fri, sat, sun]
+          selector:
+            select:
+              multiple: true
+              mode: list
+              options:
+                - label: Monday
+                  value: mon
+                - label: Tuesday
+                  value: tue
+                - label: Wednesday
+                  value: wed
+                - label: Thursday
+                  value: thu
+                - label: Friday
+                  value: fri
+                - label: Saturday
+                  value: sat
+                - label: Sunday
+                  value: sun
+
+# queued: if two slots share the same time, both run one after the other
+mode: queued
+max: 4
+
+variables:
+  thermostats: !input thermostats
+  turn_on_heating: !input turn_on_heating
+  slots:
+    "1":
+      enabled: !input slot_1_enabled
+      temperature: !input slot_1_temperature
+      weekdays: !input slot_1_weekdays
+    "2":
+      enabled: !input slot_2_enabled
+      temperature: !input slot_2_temperature
+      weekdays: !input slot_2_weekdays
+    "3":
+      enabled: !input slot_3_enabled
+      temperature: !input slot_3_temperature
+      weekdays: !input slot_3_weekdays
+    "4":
+      enabled: !input slot_4_enabled
+      temperature: !input slot_4_temperature
+      weekdays: !input slot_4_weekdays
+  temperature: "{{ slots[trigger.id].temperature }}"
+
+triggers:
+  - trigger: time
+    at: !input slot_1_time
+    id: "1"
+  - trigger: time
+    at: !input slot_2_time
+    id: "2"
+  - trigger: time
+    at: !input slot_3_time
+    id: "3"
+  - trigger: time
+    at: !input slot_4_time
+    id: "4"
+
+conditions:
+  - condition: template
+    value_template: "{{ slots[trigger.id].enabled }}"
+  - condition: template
+    value_template: >
+      {{ ['mon','tue','wed','thu','fri','sat','sun'][now().weekday()]
+         in slots[trigger.id].weekdays }}
+
+actions:
+  - repeat:
+      for_each: "{{ thermostats if thermostats is list else [thermostats] }}"
+      sequence:
+        - choose:
+            # Thermostat is off and should be switched on
+            - conditions:
+                - condition: template
+                  value_template: "{{ is_state(repeat.item, 'off') and turn_on_heating }}"
+              sequence:
+                - action: climate.set_hvac_mode
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    hvac_mode: heat
+                  continue_on_error: true
+                - action: climate.set_temperature
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    temperature: "{{ temperature }}"
+                  continue_on_error: true
+            # Thermostat is already heating
+            - conditions:
+                - condition: template
+                  value_template: "{{ not is_state(repeat.item, 'off') }}"
+              sequence:
+                - action: climate.set_temperature
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    temperature: "{{ temperature }}"
+                  continue_on_error: true
