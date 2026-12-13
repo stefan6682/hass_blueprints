@@ -21,6 +21,17 @@ Home Assistant blueprints
     statistics, a plausibility check and a reminder in case the laundry is
     forgotten.
 
+    
+<br>
+<b>avm_thermostats_temperature_schedule.yaml</b>
+
+    Sets one or more AVM FRITZ!DECT thermostats (FRITZ!Box integration) to
+    different target temperatures at up to four times per day. Each time slot
+    has its own weekdays, e.g. 06:00 on workdays and 08:00 on weekends.
+
+    Enable only the time slots you need. Slot 1 is on by default
+    (06:00 → 21 °C); slots 2–4 are off.
+    
 
 <br>
 <b>calendar_heating.yaml</b>
