@@ -3,14 +3,15 @@ blueprint:
   description: >
     # 3D Printer Print Job Notifications
     
-    **Version 0.3**
+    **Version 0.4**
     
     
     Sends a mobile notification when a print job starts (with a camera snapshot),
     when it finishes (with the print duration), and when it ends abnormally
     (error, stopped, cancelled, ...). All notifications share one tag/group so
-    each new one replaces the previous one. Originally built for the Prusa
-    CORE One, but works with any printer exposing a status sensor.
+    each new one replaces the previous one. Optionally uses a second, real
+    camera for the finished/error notifications. Originally built for the
+    Prusa CORE One, but works with any printer exposing a status sensor.
   domain: automation
   input:
     printer_status:
@@ -26,8 +27,20 @@ blueprint:
         entity:
           domain: sensor
     printer_camera:
-      name: Printer camera
-      description: Camera used to take a snapshot when the job starts.
+      name: Printer camera (job start)
+      description: >
+        Camera used to take a snapshot when the job starts, typically the
+        print preview camera.
+      selector:
+        entity:
+          domain: camera
+    end_camera:
+      name: Real camera (finished / error) - optional
+      description: >
+        Optional. A real camera that shows the printer. If set, a fresh
+        snapshot from this camera is used for the finished and error
+        notifications. If left empty, the job start snapshot is reused.
+      default: ""
       selector:
         entity:
           domain: camera
@@ -57,7 +70,7 @@ blueprint:
         text:
           multiple: true
     snapshot_delay:
-      name: Snapshot delay
+      name: Snapshot delay (job start)
       description: >
         How long to wait after the job starts before taking the snapshot.
         The preview camera often still shows the previous job for a few
@@ -65,19 +78,35 @@ blueprint:
       default:
         hours: 0
         minutes: 0
-        seconds: 5
+        seconds: 20
       selector:
         duration:
     snapshot_file:
-      name: Snapshot file path
-      description: Filesystem path where the snapshot is saved.
+      name: Snapshot file path (job start)
+      description: Filesystem path where the job start snapshot is saved.
       default: /config/www/tmp/prusa_core_one_active_job.jpg
       selector:
         text:
     snapshot_url:
-      name: Snapshot URL for notification
+      name: Snapshot URL for notification (job start)
       description: Path of the same file as seen by the companion app.
       default: /local/tmp/prusa_core_one_active_job.jpg
+      selector:
+        text:
+    end_snapshot_file:
+      name: Snapshot file path (finished / error)
+      description: >
+        Filesystem path where the snapshot from the real camera is saved.
+        Only used if a real camera is selected.
+      default: /config/www/tmp/prusa_core_one_finished_job.jpg
+      selector:
+        text:
+    end_snapshot_url:
+      name: Snapshot URL for notification (finished / error)
+      description: >
+        Path of the same file as seen by the companion app. Only used if a
+        real camera is selected.
+      default: /local/tmp/prusa_core_one_finished_job.jpg
       selector:
         text:
     notify_services:
@@ -132,6 +161,9 @@ mode: single
 
 variables:
   filename_entity: !input printer_filename
+  end_camera: !input end_camera
+  end_snapshot_file: !input end_snapshot_file
+  end_snapshot_url: !input end_snapshot_url
   snapshot_url: !input snapshot_url
   notify_services: !input notify_services
   notification_tag: !input notification_tag
@@ -139,9 +171,14 @@ variables:
   start_title: !input start_title
   finished_title: !input finished_title
   problem_title: !input problem_title
-  # Unique URL per run so the companion app never shows a cached image
+  use_end_camera: "{{ end_camera is string and end_camera | trim | length > 0 }}"
+  # Unique URLs per run so the companion app never shows a cached image
   # from a previous job (the file path itself stays the same).
-  image_url: "{{ snapshot_url }}?t={{ now().timestamp() | int }}"
+  start_image_url: "{{ snapshot_url }}?t={{ now().timestamp() | int }}"
+  # Finished / error: real camera snapshot if configured, otherwise the
+  # snapshot taken when the job started.
+  end_image_url: >-
+    {{ end_snapshot_url if use_end_camera else snapshot_url }}?t={{ now().timestamp() | int }}
   # Duration = time the status sensor spent in its previous state
   # (the "printing" state) before this trigger fired.
   duration_text: >-
@@ -177,6 +214,25 @@ triggers:
 conditions: []
 
 actions:
+  # Finished / error: take a fresh snapshot from the real camera, if set.
+  # If the camera is unavailable the notification is still sent.
+  - if:
+      - condition: or
+        conditions:
+          - condition: trigger
+            id: finished
+          - condition: trigger
+            id: problem
+      - condition: template
+        value_template: "{{ use_end_camera }}"
+    then:
+      - action: camera.snapshot
+        continue_on_error: true
+        metadata: {}
+        target:
+          entity_id: "{{ end_camera }}"
+        data:
+          filename: "{{ end_snapshot_file }}"
   - choose:
       - conditions:
           - condition: trigger
@@ -207,7 +263,7 @@ actions:
                     title: "{{ start_title }}"
                     message: "{{ filename }}"
                     data:
-                      image: "{{ image_url }}"
+                      image: "{{ start_image_url }}"
                       tag: "{{ notification_tag }}"
                       group: "{{ notification_group }}"
                       push:
@@ -227,7 +283,7 @@ actions:
                       {{ filename }}{% if duration_text | trim != '' %}
                       (took {{ duration_text | trim }}){% endif %}
                     data:
-                      image: "{{ image_url }}"
+                      image: "{{ end_image_url }}"
                       tag: "{{ notification_tag }}"
                       group: "{{ notification_group }}"
                       push:
@@ -248,7 +304,7 @@ actions:
                       duration_text | trim != '' %} after
                       {{ duration_text | trim }}{% endif %}
                     data:
-                      image: "{{ image_url }}"
+                      image: "{{ end_image_url }}"
                       tag: "{{ notification_tag }}"
                       group: "{{ notification_group }}"
                       push:
