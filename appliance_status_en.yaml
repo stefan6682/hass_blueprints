@@ -3,7 +3,7 @@ blueprint:
   description: >
     # Appliance Status (washing machine, dryer, ...)
     
-    **Version 0.4.3**
+    **Version 0.6.0**
     
     
     Monitors the power draw of a smart plug/sensor and sets an input_select
@@ -38,6 +38,13 @@ blueprint:
     **Note for dryers:** Power draw fluctuates because of heating cycles.
     For "off"/"done" detection, choose longer durations (e.g. 5-10 minutes)
     and adjust the power thresholds to your appliance.
+
+
+    **Two appliances on one plug:** Create one automation per appliance, each
+    with its own name and status helper, but the same power sensor. The start
+    range and duration tell them apart, e.g. washing machine above 200 W for
+    10 s, air dryer between 80 and 160 W for 5 min. If both can run at the
+    same time, also enable "Shared plug" for the washing machine.
   domain: automation
   homeassistant:
     min_version: 2024.10.0
@@ -261,6 +268,17 @@ blueprint:
             seconds: 0
           selector:
             duration:
+        done_at_zero:
+          name: Also report "done" at 0 W
+          description: >
+            Enable this if the plug reads 0 W after the program, so that "done"
+            is never reported. Power below the lower limit above then also
+            counts as "done" after the same duration. The status changes to
+            "off" only if the "off" duration is at least 2 minutes longer than
+            the "done" duration; otherwise it stays "done" until the next start.
+          default: false
+          selector:
+            boolean:
         done_actions:
           name: Actions when done
           description: >
@@ -289,6 +307,49 @@ blueprint:
           default:
             hours: 0
             minutes: 2
+            seconds: 0
+          selector:
+            duration:
+    shared_plug:
+      name: Shared plug - second appliance (optional)
+      icon: mdi:power-socket-eu
+      collapsed: true
+      input:
+        shared_enabled:
+          name: Another appliance uses the same plug
+          description: >
+            Also reports "done" when only the other appliance is still running,
+            i.e. the power stays within its range below. Only suitable if the
+            other appliance draws steady power (e.g. an air dryer).
+          default: false
+          selector:
+            boolean:
+        other_above:
+          name: Other appliance - power above (W)
+          default: 80
+          selector:
+            number:
+              min: 0
+              max: 5000
+              step: 1
+              unit_of_measurement: W
+              mode: box
+        other_below:
+          name: Other appliance - power below (W)
+          default: 160
+          selector:
+            number:
+              min: 0
+              max: 5000
+              step: 1
+              unit_of_measurement: W
+              mode: box
+        other_for:
+          name: Duration
+          description: Must be longer than the longest pause in the program.
+          default:
+            hours: 0
+            minutes: 8
             seconds: 0
           selector:
             duration:
@@ -365,6 +426,9 @@ variables:
   state_on: !input state_on
   state_done: !input state_done
   min_runtime: !input min_runtime
+  done_at_zero: !input done_at_zero
+  done_above: !input done_above
+  power_sensor: !input power_sensor
   reminder_enabled: !input reminder_enabled
   reminder_count: !input reminder_count
   notify_devices: !input notify_devices
@@ -452,6 +516,21 @@ triggers:
     above: !input done_above
     below: !input done_below
     for: !input done_for
+  # Optional: 0 W also counts as done
+  - trigger: numeric_state
+    id: done
+    enabled: !input done_at_zero
+    entity_id: !input power_sensor
+    below: !input done_above
+    for: !input done_for
+  # Shared plug: only the other appliance is still running
+  - trigger: numeric_state
+    id: done
+    enabled: !input shared_enabled
+    entity_id: !input power_sensor
+    above: !input other_above
+    below: !input other_below
+    for: !input other_for
   - trigger: numeric_state
     id: "off"
     entity_id: !input power_sensor
@@ -462,6 +541,19 @@ triggers:
     entity_id: !input status_select
     to: !input state_done
     for: !input reminder_after
+
+# Only relevant if "done at 0 W" is enabled: "off" must not overtake "done".
+# Checked here (not in the actions) because a blocked run must not restart
+# the automation and thereby cancel notifications or reminders.
+conditions:
+  - condition: template
+    value_template: >
+      {% set id = trigger.id | default('') %}
+      {% set status = states(status_select) %}
+      {{ not done_at_zero
+         or id not in ['done', 'off']
+         or (id == 'done' and status == state_on)
+         or (id == 'off' and status == state_done and run_seconds >= 60) }}
 
 actions:
   - choose:
@@ -524,6 +616,21 @@ actions:
                         title: "{{ notify_title }}"
                         message: "{{ notify_message }}"
                         data: "{{ notify_data }}"
+
+      # Done at 0 W, but minimum run time not reached: back to off
+      - conditions:
+          - condition: trigger
+            id: done
+          - condition: template
+            value_template: >
+              {{ done_at_zero and states(status_select) == state_on
+                 and states(power_sensor) | float(9999) < done_above | float(0) }}
+        sequence:
+          - action: input_select.select_option
+            target:
+              entity_id: !input status_select
+            data:
+              option: "{{ state_off }}"
 
       # Off: only if running or done
       - conditions:
